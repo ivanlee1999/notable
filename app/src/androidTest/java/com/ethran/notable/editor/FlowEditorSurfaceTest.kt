@@ -98,6 +98,28 @@ class FlowEditorSurfaceTest {
         assertTrue(saved.any { it.runs.single().intendedIds.isNotEmpty() })
     }
 
+    @Test fun aLateFrameCannotMoveTheCaretBehindTheLastTypedCharacter() {
+        val frame = androidx.compose.runtime.mutableStateOf("")
+        var latest = ""
+        compose.setContent {
+            FlowRunField(FlowRun("run", emptyList(), frame.value), null,
+                currentSource = { latest }, onFocus = {}, onActive = {},
+                onChange = { text, _ -> latest = text }, onNewThought = {})
+        }
+        val field = compose.onNodeWithContentDescription("Entry text")
+        field.performClick().performTextInput("trail")
+        compose.runOnIdle { frame.value = "trai" }
+        compose.waitForIdle()
+        compose.runOnIdle { frame.value = latest }
+        compose.waitForIdle()
+        field.performTextInput(" leads home")
+        compose.runOnIdle { assertEquals("trail leads home", latest) }
+        // A genuine model replacement must still be displayed.
+        compose.runOnIdle { latest = "Updated text"; frame.value = latest }
+        compose.waitForIdle()
+        field.assertTextContains("Updated text", substring = true)
+    }
+
     @Test fun focusKeepsTheSameTextFieldAndBackRestoresTools() {
         render()
         val field = compose.onNodeWithContentDescription("Entry text")

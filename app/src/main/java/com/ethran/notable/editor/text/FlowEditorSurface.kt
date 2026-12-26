@@ -110,10 +110,16 @@ fun FlowEditorSurface(
                 }
                 document.parts.forEach { part -> when (part) {
                     is FlowPart.Text -> document.runs[part.token]?.let { run ->
-                        FlowRunField(run, format?.takeIf { active == run.token },
-                            onActive = { active = run.token }, onFocus = { model.focus(run.token, it) },
-                            onChange = { text, composing -> model.change(run.token, text, composing) },
-                            onNewThought = { scope.launch { model.newThought(onNewEntry) } })
+                        key(document.pageId, run.token) {
+                            FlowRunField(run, format?.takeIf { active == run.token },
+                                currentSource = {
+                                    model.state.value.document?.takeIf { it.pageId == document.pageId }
+                                        ?.runs?.get(run.token)?.source
+                                },
+                                onActive = { active = run.token }, onFocus = { model.focus(run.token, it) },
+                                onChange = { text, composing -> model.change(run.token, text, composing) },
+                                onNewThought = { scope.launch { model.newThought(onNewEntry) } })
+                        }
                     }
                     is FlowPart.Content -> when (part.block.kind) {
                         "link" -> Text("↗ ${part.block.text ?: part.block.targetNotebookId.orEmpty()}", color = Kaleido.Ink)
@@ -164,9 +170,10 @@ fun FlowEditorSurface(
 }
 
 @Composable
-private fun FlowRunField(
+internal fun FlowRunField(
     run: FlowRun,
     format: Pair<Long, FlowFormat>?,
+    currentSource: () -> String?,
     onActive: () -> Unit,
     onFocus: (Boolean) -> Unit,
     onChange: (String, Boolean) -> Unit,
@@ -176,8 +183,14 @@ private fun FlowRunField(
     val requester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(run.source) {
-        if (value.text != run.source && value.composition == null) value = value.copy(text = run.source,
-            selection = TextRange(value.selection.start.coerceAtMost(run.source.length), value.selection.end.coerceAtMost(run.source.length)))
+        // A hardware key can arrive between composition and this effect. Replaying
+        // the older frame would clamp the caret behind the newly typed character.
+        if (value.text != run.source && value.composition == null && currentSource() == run.source) {
+            value = value.copy(text = run.source, selection = TextRange(
+                value.selection.start.coerceAtMost(run.source.length),
+                value.selection.end.coerceAtMost(run.source.length),
+            ))
+        }
     }
     LaunchedEffect(format) {
         if (format != null && value.composition == null) {
