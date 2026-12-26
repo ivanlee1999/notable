@@ -89,7 +89,14 @@ class EditorGestureReceiverComposeTest {
         composeRule.waitForIdle()
 
         assertTrue("no page turn under continuous scrolling", actions.nextPageCalls == 0)
-        assertTrue("the swiper is told what navigates instead", actions.hints.isNotEmpty())
+        composeRule.onNodeWithTag("gesture-area").performTouchInput {
+            down(Offset(width * 0.9f, center.y))
+            moveTo(Offset(width * 0.1f, center.y), delayMillis = 40)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue("the swiper only needs the hint once", actions.hints.size == 1)
+        assertTrue("repeated swipes must not create a page", actions.nextPageCalls == 0)
     }
 
     @Test

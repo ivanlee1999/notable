@@ -52,6 +52,7 @@ private class GestureContext(
     // gesture re-acquires before the previous release settles, so the
     // refresh mode never drops between flicks.
     var refreshHandle: EpdRefreshArbiter.Handle? = null
+    var scrollHintShown = false
 
     // Guards against events arriving while the composition is being torn
     // down (CompletionHandlerException in resume onCancellation) or after
@@ -230,7 +231,6 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
             tracker.lastPosition()?.toIntOffset(),
             tracker.dragRect()?.toAndroidRect()
         )
-        ctx.actions.showHint("Selection mode!")
     }
     // Paged navigation never streams: the turn happens once, when the finger lifts, so
     // there is nothing to follow mid-gesture and no partial refresh to pay for.
@@ -337,7 +337,7 @@ private suspend fun AwaitPointerEventScope.handleGestureEnd(
 
     for (event in events) {
         if (event is GestureEvent.Tap && event.fingers == 1) {
-            if (awaitDoubleTap(recognizer.tracker, ctx)) {
+            if (awaitDoubleTap(recognizer.tracker)) {
                 dispatchEvent(GestureEvent.DoubleTap, ctx)
                 return
             }
@@ -410,16 +410,12 @@ private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
  * Waits [DOUBLE_TAP_TIMEOUT_MS] for a second tap after a one-finger tap.
  * Returns true if a double-tap was recognized.
  */
-private suspend fun AwaitPointerEventScope.awaitDoubleTap(
-    tracker: PointerTracker,
-    ctx: GestureContext,
-): Boolean {
+private suspend fun AwaitPointerEventScope.awaitDoubleTap(tracker: PointerTracker): Boolean {
     return withTimeoutOrNull(DOUBLE_TAP_TIMEOUT_MS) {
         val secondDown = awaitFirstDown()
         val deltaTime = secondDown.uptimeMillis - tracker.lastInputTimestamp
         log.v("Second down detected: ${secondDown.type}, position: ${secondDown.position}, deltaTime: $deltaTime")
         if (deltaTime < DOUBLE_TAP_MIN_MS) {
-            ctx.actions.showHint("Too quick for double click! time between: $deltaTime")
             return@withTimeoutOrNull null
         } else {
             log.v("double click!")
@@ -518,7 +514,10 @@ private fun resolveGesture(
  */
 private fun turnPageByGesture(ctx: GestureContext, forward: Boolean) {
     if (!ctx.appSettings.verticalNavigation.isPaged) {
-        ctx.actions.showHint("Scroll to move between pages")
+        if (!ctx.scrollHintShown) {
+            ctx.scrollHintShown = true
+            ctx.actions.showHint("Scroll to move between pages")
+        }
         return
     }
     if (forward) ctx.actions.goToNextPage() else ctx.actions.goToPreviousPage()

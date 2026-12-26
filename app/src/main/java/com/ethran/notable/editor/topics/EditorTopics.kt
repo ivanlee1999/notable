@@ -10,6 +10,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Checkbox
+import androidx.compose.material.Icon
+import compose.icons.FeatherIcons
+import compose.icons.feathericons.Tag
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,10 +42,30 @@ import com.ethran.notable.ui.theme.Kaleido
 @Composable
 fun EditorTopicButton(topics: List<String>, enabled: Boolean = true, onClick: () -> Unit) {
     val compact = LocalConfiguration.current.screenWidthDp < 500
-    val label = if (topics.isEmpty()) "# Tags ▾" else if (compact) "# ${topics.size} ▾"
-        else "#${topics.first()}${if (topics.size > 1) " +${topics.size - 1}" else ""} ▾"
-    TopicAction(label, onClick, Modifier.widthIn(max = if (compact) 76.dp else 180.dp)
-        .heightIn(min = 48.dp).semantics { contentDescription = "Edit note topics" }, enabled = enabled)
+    val ink = if (enabled) Kaleido.Ink else Kaleido.Muted
+    Row(
+        Modifier.widthIn(min = 48.dp, max = if (compact) 68.dp else 160.dp).height(48.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Edit note topics"
+                stateDescription = when (topics.size) {
+                    0 -> "No tags"
+                    1 -> topics.first()
+                    else -> "${topics.size} tags"
+                }
+            }
+            .clickable(enabled = enabled, role = Role.Button, indication = null,
+                interactionSource = remember { MutableInteractionSource() }, onClick = onClick)
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(FeatherIcons.Tag, null, tint = ink, modifier = Modifier.size(18.dp))
+        if (topics.isNotEmpty()) {
+            val label = if (compact) topics.size.toString() else topics.first() +
+                if (topics.size > 1) " +${topics.size - 1}" else ""
+            Text(label, fontSize = 14.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** Focusable dropdown shares the editor's explicit drawing gate; its field also accepts handwriting IMEs. */

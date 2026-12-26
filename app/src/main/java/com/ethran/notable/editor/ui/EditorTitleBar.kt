@@ -38,6 +38,7 @@ import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.MoreHorizontal
 import compose.icons.feathericons.Type
+import compose.icons.feathericons.Layers
 
 /**
  * The editor's own title bar: where you are, how far through, and the two page-level actions.
@@ -133,7 +134,9 @@ fun EditorTitleBar(
                     .noRippleClickable { onAction(ToolbarAction.OpenQuickNav) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                if (uiState.pageNumberInfo == "1/1") {
+                    Icon(FeatherIcons.Layers, null, tint = Kaleido.Ink, modifier = Modifier.size(18.dp))
+                } else Text(
                     text = uiState.pageNumberInfo,
                     fontSize = 13.sp,
                     color = Kaleido.Muted,

@@ -117,7 +117,7 @@ class AppEventUiBridge @Inject constructor(
                 snackDispatcher.showOrUpdateSnack(
                     SnackConf(
                         id = AppEvent.STROKE_MIGRATION_PROGRESS_ID,
-                        text = "Migrating strokes: ${"%.1f".format(percent)}% (${event.migrated}/${event.total}) batch=${event.batchSize}",
+                        text = "Migrating strokes: ${"%.1f".format(percent)}% (${event.migrated}/${event.total})",
                         duration = null
                     )
                 )
@@ -130,21 +130,8 @@ class AppEventUiBridge @Inject constructor(
                 )
             }
 
-            is AppEvent.PreviewBackfillProgress -> {
-                // A single preview should never cover Write or the pen rail.
-                if (event.total < 4) return
-                snackDispatcher.showOrUpdateSnack(
-                    SnackConf(
-                        id = AppEvent.PREVIEW_BACKFILL_PROGRESS_ID,
-                        text = "Generating previews ${event.current}/${event.total}",
-                        duration = null
-                    )
-                )
-            }
-
-            is AppEvent.PreviewBackfillCompleted -> {
-                snackDispatcher.removeSnack(AppEvent.PREVIEW_BACKFILL_PROGRESS_ID)
-            }
+            // Thumbnails update in place. Background work must never obscure the pen or navigation.
+            is AppEvent.PreviewBackfillProgress, is AppEvent.PreviewBackfillCompleted -> Unit
 
             is AppEvent.DismissMessage -> {
                 snackDispatcher.removeSnack(event.id)
