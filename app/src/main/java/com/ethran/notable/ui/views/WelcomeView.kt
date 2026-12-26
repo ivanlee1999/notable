@@ -10,29 +10,25 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.font.FontFamily
+import com.ethran.notable.ui.components.TextAction
+import com.ethran.notable.ui.components.RowRule
+import com.ethran.notable.ui.theme.Kaleido
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
-import androidx.compose.material.Card
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DoDisturb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -128,7 +123,11 @@ fun WelcomeView(
         recommendedRefreshMode = recommendedRefreshMode,
         refreshModeString = refreshModeString,
         onFilePermissionRequest = { requestPermissions() },
-        onRefreshModeRequest = { setRecommendedMode() },
+        onRefreshModeRequest = {
+            setRecommendedMode()
+            recommendedRefreshMode = isRecommendedRefreshMode()
+            refreshModeString = getCurRefreshModeString()
+        },
         onContinue = {
             viewModel.removeWelcome()
             goToLibrary()
@@ -145,260 +144,72 @@ fun WelcomeContent(
     onRefreshModeRequest: () -> Unit,
     onContinue: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colors.background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            WelcomeHeader()
-
-            // Pass values and callbacks down
-            PermissionsRow(
-                isFilePermissionGranted = filePermissionGranted,
-                isRecommendedRefreshMode = recommendedRefreshMode,
-                refreshModeString = refreshModeString,
-                onFileClick = onFilePermissionRequest,
-                onRefreshClick = onRefreshModeRequest
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Column {
-                    OnyxUnfreezeInstruction()
-                    ShowInstructions()
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onContinue,
-                enabled = filePermissionGranted,
-                modifier = Modifier
-                    .fillMaxWidth(0.8f)
-                    .padding(top = 24.dp)
-            ) {
-                Text(
-                    if (filePermissionGranted)
-                        stringResource(R.string.welcome_view_continue)
-                    else
-                        stringResource(R.string.welcome_view_complete_setup_first)
+    Surface(modifier = Modifier.fillMaxSize(), color = Kaleido.Paper) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The controls and instructions must remain reachable with large type
+            // and in landscape. Only the action to continue stays docked.
+            Column(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(stringResource(R.string.welcome_view_title), color = Kaleido.Ink,
+                    fontSize = 30.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.welcome_view_subtitle), fontSize = 16.sp, color = Kaleido.Muted)
+                RowRule()
+                PermissionItem(
+                    title = stringResource(R.string.welcome_view_file_access),
+                    description = stringResource(R.string.welcome_view_file_access_explanation),
+                    isGranted = filePermissionGranted,
+                    buttonText = stringResource(if (filePermissionGranted) R.string.welcome_view_permissions_granted
+                        else R.string.welcome_view_permissions_button),
+                    onClick = onFilePermissionRequest,
                 )
-            }
-
-            Spacer(modifier = Modifier.height(30.dp))
-        }
-    }
-}
-
-@Composable
-private fun WelcomeHeader() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)
-    ) {
-        Text(
-            stringResource(R.string.welcome_view_title),
-            style = MaterialTheme.typography.h4,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-        Text(
-            stringResource(R.string.welcome_view_subtitle),
-            style = MaterialTheme.typography.body1,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun PermissionsRow(
-    isFilePermissionGranted: Boolean,
-    isRecommendedRefreshMode: Boolean,
-    refreshModeString: String,
-    onFileClick: () -> Unit,
-    onRefreshClick: () -> Unit
-) {
-    // Two-column layout for permissions and instructions
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        // File Permission Column
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            PermissionItem(
-                title = stringResource(R.string.welcome_view_file_access),
-                description = stringResource(R.string.welcome_view_file_access_explanation),
-                isGranted = isFilePermissionGranted,
-                buttonText = if (isFilePermissionGranted) stringResource(R.string.welcome_view_permissions_granted) else stringResource(
-                    R.string.welcome_view_permissions_button
-                ),
-                onClick = onFileClick,
-                enabled = !isFilePermissionGranted
-            )
-        }
-
-        // Refresh Mode Column
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            PermissionItem(
-                title = stringResource(R.string.welcome_view_refresh_mode),
-                description = stringResource(R.string.welcome_view_refresh_mode_details),
-                isGranted = isRecommendedRefreshMode,
-                buttonText = if (isRecommendedRefreshMode) stringResource(
-                    R.string.welcome_view_refresh_mode_applied, refreshModeString
+                RowRule()
+                PermissionItem(
+                    title = stringResource(R.string.welcome_view_refresh_mode),
+                    description = stringResource(R.string.welcome_view_refresh_mode_details),
+                    isGranted = recommendedRefreshMode,
+                    buttonText = stringResource(if (recommendedRefreshMode) R.string.welcome_view_refresh_mode_applied
+                        else R.string.welcome_view_refresh_mode_set_hd_mode, refreshModeString),
+                    onClick = onRefreshModeRequest,
                 )
-                else stringResource(
-                    R.string.welcome_view_refresh_mode_set_hd_mode, refreshModeString
-                ),
-                onClick = onRefreshClick,
-                enabled = !isRecommendedRefreshMode
+                RowRule()
+                OnyxUnfreezeInstruction()
+                ShowInstructions()
+            }
+            TextAction(
+                label = stringResource(if (filePermissionGranted) R.string.welcome_view_continue
+                    else R.string.welcome_view_complete_setup_first),
+                onClick = onContinue, enabled = filePermissionGranted, filled = filePermissionGranted,
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(vertical = 12.dp),
             )
         }
     }
 }
-
 
 @Composable
 fun OnyxUnfreezeInstruction() {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        elevation = 0.dp,
-        backgroundColor = MaterialTheme.colors.surface,
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 5.dp)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = stringResource(R.string.welcome_view_prevent_frozen),
-                style = MaterialTheme.typography.h6,
-                color = MaterialTheme.colors.onSurface,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.welcome_view_prevent_frozen_details),
-                style = MaterialTheme.typography.body2,
-                color = MaterialTheme.colors.onSurface,
-                lineHeight = 18.sp
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.welcome_view_prevent_frozen_instructions_title),
-                style = MaterialTheme.typography.subtitle2,
-                color = MaterialTheme.colors.onSurface,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.welcome_view_prevent_frozen_instructions),
-                style = MaterialTheme.typography.body2,
-                color = MaterialTheme.colors.onSurface,
-                lineHeight = 18.sp
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.welcome_view_prevent_frozen_recommended),
-                style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colors.onSurface
-            )
-        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.welcome_view_prevent_frozen), color = Kaleido.Ink,
+            fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(stringResource(R.string.welcome_view_prevent_frozen_details), color = Kaleido.Ink, fontSize = 15.sp)
+        Text(stringResource(R.string.welcome_view_prevent_frozen_instructions), color = Kaleido.Ink,
+            fontSize = 15.sp, lineHeight = 22.sp)
     }
 }
 
 @Composable
 fun ShowInstructions() {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        elevation = 0.dp,
-        backgroundColor = MaterialTheme.colors.surface,
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(start = 18.dp, top = 5.dp, end = 18.dp, bottom = 5.dp)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = stringResource(R.string.welcome_view_quick_start_title),
-                style = MaterialTheme.typography.h6,
-                color = MaterialTheme.colors.onSurface,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            // Split into two columns for compactness
-            Row(Modifier.fillMaxWidth()) {
-                // First column: navigation, editing, selection
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.welcome_view_quick_start_navigation),
-                        style = MaterialTheme.typography.subtitle2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.welcome_view_quick_start_navigation_details),
-                        style = MaterialTheme.typography.body2,
-                        color = MaterialTheme.colors.onSurface,
-                        lineHeight = 18.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.welcome_view_quick_start_selection_editing_title),
-                        style = MaterialTheme.typography.subtitle2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.welcome_view_quick_start_selection_editing_details),
-                        style = MaterialTheme.typography.body2,
-                        color = MaterialTheme.colors.onSurface,
-                        lineHeight = 18.sp
-                    )
-                }
-                Spacer(Modifier.width(20.dp))
-                // Second column: extra features
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.welcome_view_quick_start_tips_title),
-                        style = MaterialTheme.typography.subtitle2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.welcome_view_quick_start_tips_details),
-                        style = MaterialTheme.typography.body2,
-                        color = MaterialTheme.colors.onSurface,
-                        lineHeight = 18.sp
-                    )
-                }
-            }
+    RowRule()
+    Text(stringResource(R.string.welcome_view_quick_start_title), fontSize = 20.sp, color = Kaleido.Ink,
+        fontWeight = FontWeight.Bold)
+    for ((heading, body) in listOf(
+        R.string.welcome_view_quick_start_navigation to R.string.welcome_view_quick_start_navigation_details,
+        R.string.welcome_view_quick_start_selection_editing_title to R.string.welcome_view_quick_start_selection_editing_details,
+        R.string.welcome_view_quick_start_tips_title to R.string.welcome_view_quick_start_tips_details,
+    )) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(heading), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Kaleido.Ink)
+            Text(stringResource(body), fontSize = 15.sp, lineHeight = 22.sp, color = Kaleido.Ink)
         }
     }
 }
@@ -410,64 +221,20 @@ private fun PermissionItem(
     isGranted: Boolean,
     buttonText: String,
     onClick: () -> Unit,
-    enabled: Boolean
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(8.dp)
-    ) {
-        // Status indicator
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(48.dp)
-        ) {
-            if (isGranted) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Granted",
-                    tint = MaterialTheme.colors.primary,
-                    modifier = Modifier.size(48.dp)
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.DoDisturb,
-                    contentDescription = "Granted",
-                    tint = MaterialTheme.colors.primary,
-                    modifier = Modifier.size(48.dp)
-                )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = Kaleido.Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(description, color = Kaleido.Muted, fontSize = 15.sp)
+        if (isGranted) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.CheckCircle, null, tint = Kaleido.Ink, modifier = Modifier.size(22.dp))
+                Text(buttonText, color = Kaleido.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = title,
-            style = MaterialTheme.typography.subtitle1,
-            textAlign = TextAlign.Center
-        )
-
-        Text(
-            text = description,
-            style = MaterialTheme.typography.caption,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
-
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                backgroundColor = if (isGranted) MaterialTheme.colors.primary.copy(alpha = 0.12f)
-                else MaterialTheme.colors.primary
-            )
-        ) {
-            Text(buttonText)
+        } else {
+            TextAction(buttonText, onClick, Modifier.fillMaxWidth().padding(top = 4.dp), filled = true)
         }
     }
 }
-
-
 
 // ----------------------------------- //
 // --------      Previews      ------- //

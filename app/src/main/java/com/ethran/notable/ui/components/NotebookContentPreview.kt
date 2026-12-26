@@ -159,9 +159,9 @@ fun NotebookContentPreview(
                     .semantics { contentDescription = "Rename ${title}" } else Modifier)
                 .padding(vertical = 8.dp), verticalArrangement = Arrangement.Center) {
                 Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    fontSize = 14.sp, color = Kaleido.Ink)
+                    fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = Kaleido.Ink)
                 subtitle?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 12.sp, color = Kaleido.Muted) }
+                    fontSize = 13.sp, color = Kaleido.Muted) }
             }
             syncBadge?.iconOrNull()?.let { icon ->
                 Icon(icon, syncBadge.label(), tint = Kaleido.Ink, modifier = Modifier.size(16.dp))
@@ -216,7 +216,7 @@ fun NotebookContentPreview(
                             customActions = listOf(CustomAccessibilityAction("Previous page") { turn(-1) },
                                 CustomAccessibilityAction("Next page") { turn(1) })
                         }) { Text("${index + 1}/${notebook.pageIds.size} ▾", color = Kaleido.Ink,
-                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     if (pagesMenu) ActionMenu(onDismiss = { pagesMenu = false }) {
                         if (index > 0) MenuAction("Previous page", { turn(-1); pagesMenu = false })
                         if (index < notebook.pageIds.lastIndex) MenuAction("Next page", { turn(1); pagesMenu = false })
@@ -224,7 +224,7 @@ fun NotebookContentPreview(
                         if (onRenamePage != null) MenuAction("Rename page", { pagesMenu = false; onRenamePage(page) })
                     }
                 }
-            } else Text("No pages", fontSize = 12.sp,
+            } else Text("No pages", fontSize = 13.sp,
                 color = Kaleido.Muted, modifier = Modifier.weight(1f).padding(start = 8.dp))
             if (notebook.pageIds.size > 1 && cardWidth >= 264.dp) SquareButton(48.dp, { turn(1) }) {
                 Icon(FeatherIcons.ChevronRight, "Next page of ${title}", tint = Kaleido.Ink)

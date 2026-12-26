@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -184,25 +186,43 @@ private fun CompactPenRail(
         ToolbarElements.of(ToolbarElementId.SELECT),
     )
     @Composable
-    fun tools() {
+    fun tools(available: Dp) {
+        // Reserve four pen slots, all five fixed tools and the divider.
+        // Use spare rail length on a tablet without widening the pen exclusion band.
+        val erasing = uiState.mode == Mode.Erase
+        val nibSlots = if (erasing) 7 else 5
+        val withNibs = (BUTTON_SIZE * (9 + nibSlots) + 2).dp
+        if (available >= withNibs && (uiState.mode == Mode.Draw || uiState.mode == Mode.Line || erasing)) {
+            NibGroup(uiState, onAction)
+            ToolbarDivider()
+            if (!erasing && available >= withNibs + (3 * BUTTON_SIZE).dp) {
+                QuickInkSwatches(uiState, onAction, divider = false)
+            }
+        }
         renderGroup(essentials)
         ToolbarButton(vectorIcon = FeatherIcons.MoreHorizontal, contentDescription = "More tools",
             isSelected = moreOpen, onSelect = { moreOpen = !moreOpen })
     }
     if (vertical) Row(Modifier.fillMaxHeight().width(TOOLBAR_THICKNESS.dp).background(Kaleido.Rail)) {
         if (position == AppSettings.Position.Right) ToolbarEdgeRule(vertical = true)
-        Column(Modifier.width(BUTTON_SIZE.dp).fillMaxHeight().navigationBarsPadding()) {
-            Column(Modifier.weight(1f).verticalScroll(favoriteScroll)) { renderGroup(favorites) }
-            tools()
-            renderGroup(groups.history)
+        BoxWithConstraints(Modifier.width(BUTTON_SIZE.dp).fillMaxHeight().navigationBarsPadding()) {
+            val available = maxHeight
+            Column(Modifier.fillMaxHeight()) {
+                Column(Modifier.weight(1f).verticalScroll(favoriteScroll)) { renderGroup(favorites) }
+                tools(available)
+                renderGroup(groups.history)
+            }
         }
         if (position == AppSettings.Position.Left) ToolbarEdgeRule(vertical = true)
     } else Column(Modifier.fillMaxWidth().height(TOOLBAR_THICKNESS.dp).background(Kaleido.Rail)) {
         if (position == AppSettings.Position.Bottom) ToolbarEdgeRule(vertical = false)
-        Row(Modifier.fillMaxWidth().height(BUTTON_SIZE.dp)) {
-            Row(Modifier.weight(1f).horizontalScroll(favoriteScroll)) { renderGroup(favorites) }
-            tools()
-            renderGroup(groups.history)
+        BoxWithConstraints(Modifier.fillMaxWidth().height(BUTTON_SIZE.dp)) {
+            val available = maxWidth
+            Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.weight(1f).horizontalScroll(favoriteScroll)) { renderGroup(favorites) }
+                tools(available)
+                renderGroup(groups.history)
+            }
         }
         if (position == AppSettings.Position.Top) ToolbarEdgeRule(vertical = false)
     }
@@ -217,20 +237,26 @@ private fun CompactPenRail(
         ScaledPopup(alignment = placement.alignment, offset = placement.offset,
             properties = PopupProperties(focusable = true), onDismissRequest = { moreOpen = false }) {
             Column(Modifier.padding(placement.padding).widthIn(min = 232.dp, max = 280.dp)
-                .heightIn(max = 420.dp).background(Kaleido.Rail).border(1.dp, Kaleido.Ink)
+                .heightIn(max = 560.dp).background(Kaleido.Rail).border(1.dp, Kaleido.Ink)
                 .verticalScroll(rememberScrollState()).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pens", color = Kaleido.Ink)
-                Row(Modifier.horizontalScroll(rememberScrollState())) { renderGroup(pens) }
-                TextAction("Customize favorites", { moreOpen = false; customizeOpen = true })
-                Row(Modifier.horizontalScroll(rememberScrollState())) { QuickInkSwatches(uiState, onAction) }
-                Row(Modifier.horizontalScroll(rememberScrollState())) { NibGroup(uiState, onAction) }
-                Text("Annotation tools", color = Kaleido.Ink)
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                @Composable
+                fun label(text: String) = Text(text, color = Kaleido.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                label(if (uiState.mode == Mode.Erase) "Eraser width" else "Stroke width")
+                FlowRow { NibGroup(uiState, onAction, dividers = false) }
+                label("Pens")
+                FlowRow { renderGroup(pens) }
+                label("Ink")
+                FlowRow {
+                    QuickInkSwatches(uiState, onAction, divider = false)
+                    InkSwatch(uiState, onAction)
+                }
+                label("Annotation tools")
+                FlowRow {
                     renderGroup(listOf(ToolbarElements.of(ToolbarElementId.TEXT)) +
                         groups.overflow.filterNot { it is PenElement })
                 }
-                InkSwatch(uiState, onAction)
+                TextAction("Customize favorites", { moreOpen = false; customizeOpen = true }, Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth()) {
                     renderGroup(listOf(ToolbarElements.of(ToolbarElementId.TOGGLE)))
                     Spacer(Modifier.weight(1f))
@@ -545,13 +571,13 @@ private fun VerticalRail(
  * up the one implement with a single fixed size.
  */
 @Composable
-private fun NibGroup(uiState: ToolbarUiState, onAction: (ToolbarAction) -> Unit) {
+private fun NibGroup(uiState: ToolbarUiState, onAction: (ToolbarAction) -> Unit, dividers: Boolean = true) {
     if (uiState.mode == Mode.Erase) {
-        ToolbarDivider()
+        if (dividers) ToolbarDivider()
         NibRamp(NibWidth.fromKeyOrDefault(GlobalAppSettings.current.eraserWidth)) { width ->
             onAction(ToolbarAction.ChangeEraserWidth(width))
         }
-        ToolbarDivider()
+        if (dividers) ToolbarDivider()
         for (eraser in listOf(Eraser.PEN, Eraser.SELECT)) {
             ToolbarButton(
                 iconId = eraserIcon(eraser),
@@ -568,7 +594,7 @@ private fun NibGroup(uiState: ToolbarUiState, onAction: (ToolbarAction) -> Unit)
     val current = uiState.penSettings[presetId] ?: preset.setting()
     val base = preset.pen.baseWidth
 
-    ToolbarDivider()
+    if (dividers) ToolbarDivider()
     NibRamp(NibWidth.nearest(base, current.strokeSize)) { width ->
         onAction(
             ToolbarAction.ChangePenSetting(
@@ -622,9 +648,9 @@ internal fun quickInkOptions(inks: List<Int>): List<Int> {
 }
 
 @Composable
-private fun QuickInkSwatches(uiState: ToolbarUiState, onAction: (ToolbarAction) -> Unit) {
+private fun QuickInkSwatches(uiState: ToolbarUiState, onAction: (ToolbarAction) -> Unit, divider: Boolean = true) {
     val (current, inks) = inkOptions(uiState) ?: return
-    ToolbarDivider()
+    if (divider) ToolbarDivider()
     for (ink in quickInkOptions(inks)) {
         val selected = current.color == ink
         Box(

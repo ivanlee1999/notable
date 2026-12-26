@@ -149,6 +149,28 @@ class ToolRailTest {
     }
 
     @Test
+    fun compactRailAddsWidthsThenInksWhileKeepingUndoAndRedoVisible() {
+        val width = ApplicationProvider.getApplicationContext<Context>().resources.configuration.screenWidthDp
+        val actions = rail(state(), compact = true)
+        listOf("eraser", "lasso", "More tools", "undo", "redo").forEach {
+            composeRule.onNodeWithContentDescription(it, ignoreCase = true).assertIsDisplayed()
+        }
+        if (width >= 674) {
+            NibWidth.entries.forEach {
+                composeRule.onNodeWithContentDescription("nib ${it.label}").assertIsDisplayed()
+            }
+        } else {
+            assertEquals(0, countMatching { it.startsWith("nib ") })
+        }
+        if (width >= 818) {
+            composeRule.onNodeWithContentDescription("Quick ink: Blue").assertIsDisplayed().performClick()
+            assertEquals(Kaleido.Inks[8], actions.filterIsInstance<ToolbarAction.ChangePenSetting>().single().setting.color)
+        } else {
+            assertEquals(0, countMatching { it.startsWith("Quick ink:") })
+        }
+    }
+
+    @Test
     fun theRailOffersTheFiveStepsAndNoOthers() {
         rail(state())
         NibWidth.entries.forEach { width ->

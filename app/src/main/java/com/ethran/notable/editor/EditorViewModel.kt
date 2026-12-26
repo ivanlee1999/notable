@@ -90,7 +90,7 @@ data class ToolbarUiState(
     val backgroundPageNumber: Int = 0,
 
     // Toolbar visibility & menus
-    val isToolbarOpen: Boolean = false,
+    val isToolbarOpen: Boolean = true,
     val isMenuOpen: Boolean = false,
     val isStrokeSelectionOpen: Boolean = false,
     val isBackgroundSelectorModalOpen: Boolean = false,
@@ -305,7 +305,7 @@ class EditorViewModel @Inject constructor(
                 penPresetId = preset?.id ?: it.penPresetId,
                 eraser = settings?.eraser ?: Eraser.PEN,
                 shape = settings?.shape ?: Shape.LINE,
-                isToolbarOpen = settings?.isToolbarOpen ?: false,
+                isToolbarOpen = settings?.isToolbarOpen ?: true,
                 penSettings = pens.associate { p -> p.id to p.setting() }
                     .ifEmpty { DEFAULT_PEN_SETTINGS }
             )

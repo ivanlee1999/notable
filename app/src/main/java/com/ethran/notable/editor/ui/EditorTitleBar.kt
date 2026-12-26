@@ -105,7 +105,7 @@ fun EditorTitleBar(
                 Column(Modifier.weight(1f)) {
                 Text(
                     text = notebookTitle,
-                    fontSize = metrics.bodySize,
+                    fontSize = if (metrics.bodySize.value < 15) 15.sp else metrics.bodySize,
                     fontWeight = FontWeight.Medium,
                     color = Kaleido.Ink,
                     maxLines = 1,
@@ -113,7 +113,7 @@ fun EditorTitleBar(
                 )
                 onRenamePage?.let { rename ->
                     Text(pageTitle ?: "Page ${uiState.currentPageNumber + 1}",
-                        fontSize = 11.sp, color = Kaleido.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = 13.sp, color = Kaleido.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().noRippleClickable(rename).semantics { contentDescription = "Rename page" })
                 }
                 }
@@ -134,8 +134,8 @@ fun EditorTitleBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = uiState.pageNumberInfo.replace("/", " / "),
-                    fontSize = 11.sp,
+                    text = uiState.pageNumberInfo,
+                    fontSize = 13.sp,
                     color = Kaleido.Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

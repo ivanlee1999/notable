@@ -1,6 +1,23 @@
 package com.ethran.notable.ui.views
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.Icon
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import compose.icons.FeatherIcons
+import compose.icons.feathericons.Calendar
+import compose.icons.feathericons.Edit2
+import compose.icons.feathericons.BookOpen
+
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -260,27 +277,45 @@ fun TodayView(
             listState.scrollToItem(index)
             pendingDateJump = null
         }
+        val fontScale = LocalDensity.current.fontScale
+        val wide = maxWidth >= 640.dp * fontScale
+        val showIcons = maxWidth >= 376.dp * fontScale
+        val short = maxHeight < 480.dp
         Column(Modifier.fillMaxSize().background(Kaleido.Paper)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (topicsView) selectedTopic?.let { "#$it" } ?: "Tags" else "Journal",
-                    fontSize = 24.sp, color = Kaleido.Ink, modifier = Modifier.weight(1f))
-                if (topicsView) TextAction("Manage tags", { managingTags = true })
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!topicsView) Box(Modifier.weight(1f)) {
+            @Composable
+            fun calendar(modifier: Modifier) {
+                Box(modifier) {
                     val date = visibleDate ?: selectedDate ?: today
-                    TextAction((if (date == today) "Today" else LocalDate.parse(date)
-                        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))) + " ▾",
-                        { dateMenu = true }, Modifier.fillMaxWidth().semantics { contentDescription = "Journal calendar" })
-                    if (dateMenu) JournalCalendar(LocalDate.parse(date), LocalDate.parse(today),
+                    val localDate = LocalDate.parse(date)
+                    val format = if (compact && fontScale > 1.25f) FormatStyle.SHORT else FormatStyle.MEDIUM
+                    val label = localDate.format(DateTimeFormatter.ofLocalizedDate(format))
+                    TextAction("$label ▾", { dateMenu = true }, Modifier.fillMaxWidth()
+                        .semantics { contentDescription = "Journal calendar" })
+                    if (dateMenu) JournalCalendar(localDate, LocalDate.parse(today),
                         notes.mapNotNull { it.entry.date }.groupingBy { it }.eachCount(),
                         { chosen -> dateMenu = false; jumpToDate(chosen.toString()) }, { dateMenu = false })
                 }
-                if (topicsView && selectedTopic != null) TextAction("All tags", { selectedTopic = null }, Modifier.weight(1f))
-                if (!topicsView || selectedTopic != null) BrowserLayoutPicker(layout, chooseLayout, compact)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!topicsView) Icon(FeatherIcons.BookOpen, null, tint = Kaleido.Ink, modifier = Modifier.size(26.dp))
+                Text(if (topicsView) selectedTopic?.let { "#$it" } ?: "Tags" else "Journal",
+                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = Kaleido.Ink, modifier = Modifier.weight(1f))
+                if (topicsView) TextAction("Manage tags", { managingTags = true })
+                else {
+                    if (wide) calendar(Modifier.width(208.dp))
+                    BrowserLayoutPicker(layout, chooseLayout, compact)
+                }
+            }
+            if (!topicsView && !wide) calendar(Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (topicsView && selectedTopic != null) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextAction("All tags", { selectedTopic = null }, Modifier.weight(1f))
+                    BrowserLayoutPicker(layout, chooseLayout, compact)
+                }
             }
             error?.let { message -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = Kaleido.Ink)
@@ -305,7 +340,8 @@ fun TodayView(
                         LocalDate.parse(today).minusDays(1).toString() -> "Yesterday"
                         null -> "Library"
                         else -> LocalDate.parse(date).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-                    }, color = Kaleido.Muted, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                    }, color = Kaleido.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                 }
                 if (day.rows.isEmpty()) item(key = "empty:$date") { Text("No entries", color = Kaleido.Muted) }
                 items(day.rows, key = { row -> "row:${row.first().entry.notebookId}" }) { row ->
@@ -345,20 +381,33 @@ fun TodayView(
                     }
                 }
                 }
-                if (days.isEmpty()) item { Text("No notes", color = Kaleido.Muted) }
+                if (days.isEmpty() && dataReady && error == null) item {
+                    Column(Modifier.fillParentMaxWidth().fillParentMaxHeight(.90f).padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        if (!short && !topicsView) JournalIllustration()
+                        Text(if (topicsView) "No notes with this tag" else "A fresh page",
+                            color = Kaleido.Ink, fontFamily = FontFamily.Serif, fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        if (!short) Text(if (topicsView) "Write a note to add it here." else "Tap Write to start your first note.",
+                            color = Kaleido.Muted, fontSize = 16.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
             }
         }
         RowRule()
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextAction("Today", { jumpToDate(today) },
-                Modifier.weight(1f))
-            TextAction(if (busy) "…" else "Write", ::createNote, Modifier.weight(1f), filled = true, enabled = !busy && dataReady)
-            TextAction("Browse", { browseMenu = true }, Modifier.weight(1f))
+        Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth().padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val button = Modifier.weight(1f).heightIn(min = 52.dp)
+            TextAction("Today", { jumpToDate(today) }, button, icon = if (showIcons) FeatherIcons.Calendar else null)
+            TextAction(if (busy) "…" else "Write", ::createNote, button, filled = true, enabled = !busy && dataReady,
+                icon = if (showIcons && !busy) FeatherIcons.Edit2 else null)
+            TextAction("Browse", { browseMenu = true }, button, icon = if (showIcons) FeatherIcons.BookOpen else null)
         }
         }
     }
     if (browseMenu) Dialog(onDismissRequest = { browseMenu = false }) {
-        Column(Modifier.background(Kaleido.Paper).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.background(Kaleido.Paper).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Browse", fontSize = 20.sp, color = Kaleido.Ink)
             TextAction("Tags", { browseMenu = false; topicsView = true; selectedTopic = null;
                 scope.launch { listState.scrollToItem(0) } }, Modifier.fillMaxWidth())
@@ -423,6 +472,49 @@ private fun TopicsDialog(note: JournalNote, topics: List<String>, busy: Boolean,
             }
             ActionButton("New tag", enabled = !busy) { adding = true }
             ActionButton("Done", onClick = onDismiss)
+        }
+    }
+}
+
+/** A still, high-contrast drawing. No bitmaps or idle refreshes on the empty journal. */
+@Composable
+private fun JournalIllustration() {
+    Canvas(Modifier.padding(bottom = 18.dp).size(166.dp, 112.dp)) {
+        scale(size.width / 166f, pivot = Offset.Zero) {
+            val pen = Stroke(width = 2.3f, cap = StrokeCap.Round)
+            fun line(x: Float, y: Float, end: Float, ink: Boolean = false) {
+                drawLine(if (ink) Kaleido.Ink else Kaleido.Edge, Offset(x, y), Offset(end, y),
+                    if (ink) 2.2f else 1.35f, StrokeCap.Round)
+            }
+            val cover = Path().apply {
+                moveTo(9f, 20f); lineTo(9f, 94f); lineTo(72f, 94f)
+                quadraticTo(79f, 103f, 86f, 94f); lineTo(149f, 94f); lineTo(149f, 20f); close()
+            }
+            drawPath(cover, Kaleido.Ink)
+            for (side in listOf(-1, 1)) {
+                val sheet = Path().apply {
+                    moveTo(79f, 21f)
+                    quadraticTo(79f + 24 * side, 8f, 79f + 64 * side, 14f)
+                    lineTo(79f + 64 * side, 87f)
+                    quadraticTo(79f + 24 * side, 81f, 79f, 94f)
+                    close()
+                }
+                drawPath(sheet, Kaleido.Canvas)
+                drawPath(sheet, Kaleido.Ink, style = pen)
+            }
+            for (y in 39..71 step 8) { line(25f, y.toFloat(), 67f); line(91f, y.toFloat(), 133f) }
+            line(25f, 30f, 52f, true)
+            drawPath(Path().apply {
+                moveTo(61f, 14f); lineTo(70f, 16f); lineTo(70f, 35f); lineTo(65f, 30f); lineTo(61f, 33f); close()
+            }, Kaleido.Red)
+            val nib = Path().apply {
+                moveTo(104f, 64f); lineTo(109f, 49f); lineTo(149f, 4f)
+                quadraticTo(154f, 0f, 159f, 8f); lineTo(118f, 55f); close()
+            }
+            drawPath(nib, Kaleido.Canvas)
+            drawPath(nib, Kaleido.Ink, style = pen)
+            drawLine(Kaleido.Ink, Offset(116f, 48f), Offset(153f, 6f), 6f)
+            drawLine(Kaleido.Ink, Offset(105f, 63f), Offset(110f, 57f), 3f)
         }
     }
 }

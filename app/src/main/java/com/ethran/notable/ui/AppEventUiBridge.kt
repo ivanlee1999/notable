@@ -131,6 +131,8 @@ class AppEventUiBridge @Inject constructor(
             }
 
             is AppEvent.PreviewBackfillProgress -> {
+                // A single preview should never cover Write or the pen rail.
+                if (event.total < 4) return
                 snackDispatcher.showOrUpdateSnack(
                     SnackConf(
                         id = AppEvent.PREVIEW_BACKFILL_PROGRESS_ID,
@@ -142,12 +144,6 @@ class AppEventUiBridge @Inject constructor(
 
             is AppEvent.PreviewBackfillCompleted -> {
                 snackDispatcher.removeSnack(AppEvent.PREVIEW_BACKFILL_PROGRESS_ID)
-                snackDispatcher.showOrUpdateSnack(
-                    SnackConf(
-                        text = "Previews ready (${event.current}/${event.total})",
-                        duration = 2000
-                    )
-                )
             }
 
             is AppEvent.DismissMessage -> {

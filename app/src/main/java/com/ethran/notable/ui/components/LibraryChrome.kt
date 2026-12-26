@@ -224,18 +224,22 @@ fun TextAction(
     modifier: Modifier = Modifier,
     filled: Boolean = false,
     enabled: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
-    Box(
+    val ink = (if (filled) Kaleido.Paper else Kaleido.Ink).copy(alpha = if (enabled) 1f else .6f)
+    Row(
         modifier.heightIn(min = 48.dp)
             .background(if (filled) Kaleido.Ink else Kaleido.Paper)
             .border(1.dp, Kaleido.Ink)
             .then(if (enabled) Modifier.noRippleClickable(onClick) else Modifier)
             .semantics(mergeDescendants = true) { role = Role.Button; if (!enabled) disabled() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
     ) {
-        Text(label, color = (if (filled) Kaleido.Paper else Kaleido.Ink).copy(alpha = if (enabled) 1f else .5f),
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        if (icon != null) androidx.compose.material.Icon(icon, null, tint = ink, modifier = Modifier.size(18.dp))
+        Text(label, color = ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
