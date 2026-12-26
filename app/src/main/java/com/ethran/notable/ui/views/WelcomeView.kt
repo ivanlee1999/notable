@@ -34,6 +34,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -200,8 +201,12 @@ fun OnyxUnfreezeInstruction() {
 @Composable
 fun ShowInstructions() {
     RowRule()
-    Text(stringResource(R.string.welcome_view_quick_start_title), fontSize = 20.sp, color = Kaleido.Ink,
-        fontWeight = FontWeight.Bold)
+    var showTips by rememberSaveable { mutableStateOf(false) }
+    TextAction(
+        stringResource(R.string.welcome_view_quick_start_title) + if (showTips) " ▴" else " ▾",
+        { showTips = !showTips }, Modifier.fillMaxWidth(),
+    )
+    if (!showTips) return
     for ((heading, body) in listOf(
         R.string.welcome_view_quick_start_navigation to R.string.welcome_view_quick_start_navigation_details,
         R.string.welcome_view_quick_start_selection_editing_title to R.string.welcome_view_quick_start_selection_editing_details,

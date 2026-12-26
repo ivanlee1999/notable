@@ -15,6 +15,7 @@ import com.ethran.notable.data.JournalEntry
 import com.ethran.notable.data.JournalRepository
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Notebook
+import com.ethran.notable.data.db.NotebookLastEdited
 import com.ethran.notable.testing.ComposeUiSupportRule
 import com.ethran.notable.ui.theme.InkaTheme
 import com.ethran.notable.ui.views.TodayView
@@ -43,6 +44,7 @@ class TodayViewTest {
     private val app = mockk<AppRepository>(relaxed = true)
     private val entries = MutableStateFlow<List<JournalEntry>>(emptyList())
     private val books = MutableStateFlow<List<Notebook>>(emptyList())
+    private val edits = MutableStateFlow<List<NotebookLastEdited>>(emptyList())
     private val folders = MutableStateFlow<List<Folder>>(emptyList())
     private var opened: Pair<String, String>? = null
     private var trashOpened = false
@@ -58,6 +60,7 @@ class TodayViewTest {
         every { journal.entries } returns entries
         every { app.bookRepository.getAllFlow() } returns books
         every { app.folderRepository.getAllFlow() } returns folders
+        every { app.pageRepository.lastEditedByNotebookFlow() } returns edits
         content(TodayViewModel(journal, app, mockk(relaxed = true)))
     }
 
@@ -160,6 +163,41 @@ class TodayViewTest {
     }
 
     @Test
+    fun recentEntriesUseUpdatedTimeAndResumeTheStoredPageWithoutWriting() {
+        val today = LocalDate.now().toString()
+        entries.value = (1..5).map { JournalEntry("book-$it", today, it.toLong()) }
+        books.value = (1..5).map {
+            Notebook(id = "book-$it", title = "Note $it", updatedAt = Date((6L - it) * 1000),
+                openPageId = if (it == 2) "deleted" else "second-$it", pageIds = listOf("first-$it", "second-$it"))
+        }
+        edits.value = listOf(NotebookLastEdited("book-5", Date(9000)))
+        show()
+        compose.onNodeWithText("Browse").performClick()
+        compose.onNodeWithContentDescription("Resume Note 4").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Resume Note 3").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Resume Note 5").assertExists()
+        compose.onNodeWithContentDescription("Resume Note 2").performClick()
+        assertEquals("first-2" to "book-2", opened)
+        compose.onNodeWithText("Browse").performClick()
+        compose.onNodeWithContentDescription("Resume Note 1").performClick()
+        assertEquals("second-1" to "book-1", opened)
+        coVerify(exactly = 0) { journal.createEntry(any(), any()) }
+    }
+
+    @Test
+    fun singlePageOffersRenameAndTagsWithoutPager() {
+        entries.value = listOf(JournalEntry("book", LocalDate.now().toString(), 1))
+        books.value = listOf(Notebook(id = "book", title = "Solo", openPageId = "deleted",
+            pageIds = listOf("kept")))
+        show()
+        compose.onNodeWithText("1/1 ▾").assertDoesNotExist()
+        compose.onNodeWithText("+ Tag").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Note actions for Solo").performClick()
+        compose.onNodeWithText("Rename page").assertIsDisplayed()
+        compose.onNodeWithText("Edit tags").assertIsDisplayed()
+    }
+
+    @Test
     fun openingTodayCreatesNothingAndNewNoteOpensItsEditor() {
         coEvery { journal.createEntry(any()) } returns ("new-book" to "new-page")
         show()
@@ -228,7 +266,9 @@ class TodayViewTest {
             entries.value = listOf(entry.copy(topics = listOf("Alex")))
         }
         show()
-        compose.onNodeWithText("+ Tag").performClick()
+        compose.onNodeWithText("+ Tag").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Note actions for Meeting").performClick()
+        compose.onNodeWithText("Edit tags").performClick()
         compose.onNodeWithText("Product").performClick()
         coVerify(exactly = 1) { journal.removeTopic("book", "Product") }
         compose.onNodeWithText("Done").performClick()

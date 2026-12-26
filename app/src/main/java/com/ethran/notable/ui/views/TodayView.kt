@@ -15,6 +15,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Calendar
+import compose.icons.feathericons.MoreHorizontal
+import compose.icons.feathericons.ChevronRight
+import com.ethran.notable.ui.noRippleClickable
+import com.ethran.notable.ui.components.rememberNotebookTitle
 import compose.icons.feathericons.Edit2
 import compose.icons.feathericons.BookOpen
 
@@ -61,7 +65,6 @@ import com.ethran.notable.ui.components.BrowserLayoutPicker
 import com.ethran.notable.ui.components.rememberBrowserLayout
 import com.ethran.notable.ui.components.journalDays
 import com.ethran.notable.ui.components.JournalCalendar
-import com.ethran.notable.ui.components.SquareButton
 import com.ethran.notable.ui.components.RowRule
 import com.ethran.notable.ui.components.TextAction
 import com.ethran.notable.ui.dialogs.ActionButton
@@ -78,6 +81,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import javax.inject.Inject
@@ -85,6 +90,8 @@ import javax.inject.Inject
 object TodayDestination : NavigationDestination { override val route = "today" }
 
 data class JournalNote(val entry: JournalEntry, val notebook: Notebook)
+internal data class RecentNote(val book: Notebook, val edited: Date)
+
 
 @HiltViewModel
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -103,10 +110,11 @@ class TodayViewModel @Inject constructor(
         journal.tagCatalog.onEach { tagsReady.value = true }
             .catch { tagsReady.value = false; error.value = "Could not load tags. Try again." }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    val notes = reload.flatMapLatest { combine(journal.entries, app.bookRepository.getAllFlow(),
-        app.folderRepository.getAllFlow()) { entries, books, folders ->
+    private fun visibleBooks() = combine(app.bookRepository.getAllFlow(),
+        app.folderRepository.getAllFlow()) { books, folders ->
         val folderMap = folders.associateBy { it.id }
-        val visible = books.filter { book ->
+        books.filter { book ->
+            if (book.deletedAt != null) return@filter false
             var parent = book.parentFolderId
             val seen = mutableSetOf<String>()
             var found = true
@@ -117,6 +125,20 @@ class TodayViewModel @Inject constructor(
             }
             found
         }.associateBy { it.id }
+    }
+
+    // Pen strokes advance page clocks independently of notebook metadata. Read them only
+    // while Browse is visible. Never modify either clock to track recent documents.
+    internal val recent by lazy {
+        combine(visibleBooks(), app.pageRepository.lastEditedByNotebookFlow()) { books, rows ->
+            val edits = rows.associate { it.notebookId to it.lastEdited }
+            books.values.filter { it.pageIds.isNotEmpty() }.map { book ->
+                RecentNote(book, maxOf(book.updatedAt, edits[book.id] ?: book.updatedAt))
+            }.sortedWith(compareByDescending<RecentNote> { it.edited }.thenBy { it.book.id }).take(3)
+        }.catch { emit(emptyList()) }
+    }
+
+    val notes = reload.flatMapLatest { combine(journal.entries, visibleBooks()) { entries, visible ->
         entries.mapNotNull { entry -> visible[entry.notebookId]?.let { JournalNote(entry, it) } }
             .sortedWith(compareByDescending<JournalNote> { it.entry.createdAt }.thenBy { it.entry.notebookId })
     }.onEach { dataReady.value = true }
@@ -249,8 +271,7 @@ fun TodayView(
             }
         }
     }
-    fun open(note: JournalNote, selectedPage: String?) {
-        val book = note.notebook
+    fun open(book: Notebook, selectedPage: String?) {
         val page = selectedPage?.takeIf { it in book.pageIds }
             ?: book.openPageId?.takeIf { it in book.pageIds } ?: book.pageIds.firstOrNull()
         if (page == null) onPages(book.id)
@@ -278,38 +299,41 @@ fun TodayView(
             pendingDateJump = null
         }
         val fontScale = LocalDensity.current.fontScale
-        val wide = maxWidth >= 640.dp * fontScale
         val showIcons = maxWidth >= 376.dp * fontScale
         val short = maxHeight < 480.dp
         Column(Modifier.fillMaxSize().background(Kaleido.Paper)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            @Composable
-            fun calendar(modifier: Modifier) {
-                Box(modifier) {
-                    val date = visibleDate ?: selectedDate ?: today
-                    val localDate = LocalDate.parse(date)
-                    val format = if (compact && fontScale > 1.25f) FormatStyle.SHORT else FormatStyle.MEDIUM
-                    val label = localDate.format(DateTimeFormatter.ofLocalizedDate(format))
-                    TextAction("$label ▾", { dateMenu = true }, Modifier.fillMaxWidth()
-                        .semantics { contentDescription = "Journal calendar" })
-                    if (dateMenu) JournalCalendar(localDate, LocalDate.parse(today),
-                        notes.mapNotNull { it.entry.date }.groupingBy { it }.eachCount(),
-                        { chosen -> dateMenu = false; jumpToDate(chosen.toString()) }, { dateMenu = false })
-                }
-            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!topicsView) Icon(FeatherIcons.BookOpen, null, tint = Kaleido.Ink, modifier = Modifier.size(26.dp))
-                Text(if (topicsView) selectedTopic?.let { "#$it" } ?: "Tags" else "Journal",
-                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = Kaleido.Ink, modifier = Modifier.weight(1f))
-                if (topicsView) TextAction("Manage tags", { managingTags = true })
-                else {
-                    if (wide) calendar(Modifier.width(208.dp))
+                if (topicsView) {
+                    Text(selectedTopic?.let { "#$it" } ?: "Tags", modifier = Modifier.weight(1f),
+                        fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = Kaleido.Ink)
+                    TextAction("Manage tags", { managingTags = true })
+                } else {
+                    val date = LocalDate.parse(visibleDate ?: selectedDate ?: today)
+                    val format = if (compact && fontScale > 1.25f) FormatStyle.SHORT else FormatStyle.MEDIUM
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .semantics(mergeDescendants = true) { contentDescription = "Journal calendar" }
+                            .noRippleClickable { dateMenu = true },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (showIcons) Icon(FeatherIcons.Calendar, null, tint = Kaleido.Ink, modifier = Modifier.size(24.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Journal", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+                                fontSize = 25.sp, color = Kaleido.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(date.format(DateTimeFormatter.ofLocalizedDate(format)) + " ▾",
+                                color = Kaleido.Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    if (dateMenu) JournalCalendar(date, LocalDate.parse(today),
+                        notes.mapNotNull { it.entry.date }.groupingBy { it }.eachCount(),
+                        { chosen -> dateMenu = false; jumpToDate(chosen.toString()) }, { dateMenu = false })
                     BrowserLayoutPicker(layout, chooseLayout, compact)
                 }
             }
-            if (!topicsView && !wide) calendar(Modifier.fillMaxWidth().padding(top = 8.dp))
             if (topicsView && selectedTopic != null) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -348,31 +372,47 @@ fun TodayView(
                     val rowColumns = if (row.any { it.entry.notebookId == expandedNote }) 1 else columns
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         row.forEach { note ->
-                            val title = com.ethran.notable.ui.components.rememberNotebookTitle(note.notebook)
+                            val title = rememberNotebookTitle(note.notebook)
                             Box(Modifier.weight(1f)) {
                                     Column {
                                         NotebookContentPreview(notebook = note.notebook, previewHeight = previewHeight,
                                             expanded = expandedNote == note.entry.notebookId,
                                             onExpand = { expandedNote = if (expandedNote == note.entry.notebookId) null else note.entry.notebookId },
-                                            onEdit = { page -> open(note, page) },
+                                            onEdit = { page -> open(note.notebook, page) },
                                             selectedPageId = previewPages[note.entry.notebookId],
                                             onPageChange = { previewPages[note.entry.notebookId] = it },
                                             onRename = { renamingPage = null; renamingNotebook = note.entry.notebookId },
                                             onRenamePage = { renamingPage = it; renamingNotebook = note.entry.notebookId },
-                                            subtitle = if (topicsView) note.entry.date else null,
                                             actions = { Box {
-                                                TextAction("•••", { noteMenu = note.entry.notebookId }, Modifier.size(48.dp)
-                                                    .semantics { contentDescription = "Note actions for ${title}" }, enabled = !busy)
+                                                Box(Modifier.size(48.dp).then(
+                                                    if (busy) Modifier else Modifier.noRippleClickable { noteMenu = note.entry.notebookId }
+                                                ), contentAlignment = Alignment.Center) {
+                                                    Icon(FeatherIcons.MoreHorizontal, "Note actions for $title", tint = Kaleido.Ink)
+                                                }
                                                 if (noteMenu == note.entry.notebookId) ActionMenu({ noteMenu = null }) {
+                                                    note.notebook.pageIds.singleOrNull()?.let { page ->
+                                                        MenuAction("Rename page", {
+                                                            noteMenu = null
+                                                            renamingPage = page
+                                                            renamingNotebook = note.entry.notebookId
+                                                        })
+                                                    }
                                                     MenuAction("Edit tags", { noteMenu = null; editingTopics = note.entry.notebookId })
                                                     MenuAction("Move to Trash", { noteMenu = null; trashTarget = note.entry.notebookId })
                                                 }
                                             } })
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            note.entry.topics.forEach { topic ->
-                                                TextAction("#$topic", { topicsView = true; selectedTopic = topic })
+                                        if (note.entry.topics.isNotEmpty()) {
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                note.entry.topics.forEach { topic ->
+                                                    Text("#$topic", color = Kaleido.Ink, fontSize = 15.sp,
+                                                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.heightIn(min = 48.dp).noRippleClickable {
+                                                            topicsView = true
+                                                            selectedTopic = topic
+                                                            scope.launch { listState.scrollToItem(0) }
+                                                        }.padding(horizontal = 6.dp, vertical = 13.dp))
+                                                }
                                             }
-                                            TextAction("+ Tag", { editingTopics = note.entry.notebookId })
                                         }
                                     }
                             }
@@ -388,7 +428,7 @@ fun TodayView(
                         Text(if (topicsView) "No notes with this tag" else "A fresh page",
                             color = Kaleido.Ink, fontFamily = FontFamily.Serif, fontSize = 24.sp,
                             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        if (!short) Text(if (topicsView) "Write a note to add it here." else "Tap Write to start your first note.",
+                        if (!short && topicsView) Text("Write a note to add it here.",
                             color = Kaleido.Muted, fontSize = 16.sp, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 6.dp))
                     }
@@ -407,13 +447,40 @@ fun TodayView(
         }
     }
     if (browseMenu) Dialog(onDismissRequest = { browseMenu = false }) {
-        Column(Modifier.background(Kaleido.Paper).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Browse", fontSize = 20.sp, color = Kaleido.Ink)
-            TextAction("Tags", { browseMenu = false; topicsView = true; selectedTopic = null;
-                scope.launch { listState.scrollToItem(0) } }, Modifier.fillMaxWidth())
-            TextAction("Manage tags", { browseMenu = false; managingTags = true }, Modifier.fillMaxWidth())
-            TextAction("Library", { browseMenu = false; onLibrary() }, Modifier.fillMaxWidth())
-            TextAction("Trash", { browseMenu = false; onTrash() }, Modifier.fillMaxWidth())
+        Column(Modifier.background(Kaleido.Paper).verticalScroll(rememberScrollState()).padding(18.dp)) {
+            val recent by viewModel.recent.collectAsStateWithLifecycle(initialValue = emptyList())
+            if (recent.isNotEmpty()) {
+                Text("Recently updated", fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold, fontSize = 21.sp, color = Kaleido.Ink)
+                recent.forEach { (book, edited) ->
+                    val title = rememberNotebookTitle(book)
+                    val pages = book.pageIds
+                    val position = pages.indexOf(book.openPageId).coerceAtLeast(0)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "Resume $title" }
+                        .noRippleClickable { browseMenu = false; open(book, null) }
+                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title, color = Kaleido.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val date = edited.toInstant().atZone(ZoneId.systemDefault())
+                                .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+                            Text(if (pages.size == 1) date else "$date · Page ${position + 1} of ${pages.size}",
+                                color = Kaleido.Muted, fontSize = 14.sp)
+                        }
+                        Icon(FeatherIcons.ChevronRight, null, tint = Kaleido.Ink)
+                    }
+                }
+                RowRule(Modifier.padding(vertical = 8.dp))
+            }
+            Text("Browse", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+                fontSize = 21.sp, color = Kaleido.Ink)
+            MenuAction("Library", { browseMenu = false; onLibrary() })
+            MenuAction("Tags", { browseMenu = false; topicsView = true; selectedTopic = null
+                scope.launch { listState.scrollToItem(0) } })
+            MenuAction("Manage tags", { browseMenu = false; managingTags = true })
+            MenuAction("Trash", { browseMenu = false; onTrash() })
             TextAction("Close", { browseMenu = false }, Modifier.fillMaxWidth())
         }
     }

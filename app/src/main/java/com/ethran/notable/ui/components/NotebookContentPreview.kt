@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.ethran.notable.ui.noRippleClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -152,91 +152,123 @@ fun NotebookContentPreview(
     fun turn(direction: Int): Boolean = previewPage(notebook.pageIds, page, direction)?.let {
         selectPage(it); true
     } ?: false
-    Column(modifier.fillMaxWidth().border(1.dp, Kaleido.Edge).background(Kaleido.Paper)) {
-        Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).heightIn(min = 48.dp)
-                .then(if (onRename != null) Modifier.clickable(onClick = onRename)
-                    .semantics { contentDescription = "Rename ${title}" } else Modifier)
-                .padding(vertical = 8.dp), verticalArrangement = Arrangement.Center) {
-                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = Kaleido.Ink)
-                subtitle?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 13.sp, color = Kaleido.Muted) }
-            }
-            syncBadge?.iconOrNull()?.let { icon ->
-                Icon(icon, syncBadge.label(), tint = Kaleido.Ink, modifier = Modifier.size(16.dp))
-            }
-            actions()
+    @Composable
+    fun expandButton() {
+        PreviewButton(onExpand) {
+            Icon(if (expanded) FeatherIcons.Minimize2 else FeatherIcons.Maximize2,
+                if (expanded) "Collapse $title" else "Expand $title in place", tint = Kaleido.Ink, modifier = Modifier.size(20.dp))
         }
-        if (page != null) PagePreview(
-            pageId = page, version = version, onPreviewNeeded = onPreviewNeeded,
-            modifier = Modifier.fillMaxWidth().then(if (expanded) Modifier else Modifier.height(previewHeight))
-                .pointerInput(notebook.id, notebook.pageIds, page) {
-                    val threshold = 48.dp.toPx()
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var moved = false
-                        var horizontal = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed || event.changes.count { it.pressed } > 1) break
-                            val delta = change.position - down.position
-                            if (!moved && delta.getDistance() > viewConfiguration.touchSlop) {
-                                moved = true
-                                horizontal = down.type == PointerType.Touch && abs(delta.x) > abs(delta.y) * 1.35f
-                            }
-                            if (horizontal) change.consume()
-                            if (!change.pressed) {
-                                if (horizontal && abs(delta.x) >= threshold) turn(if (delta.x < 0) 1 else -1)
-                                else if (!moved) { change.consume(); onEdit(page) }
-                                break
+    }
+    @Composable
+    fun editButton() {
+        PreviewButton({ onEdit(page) }) {
+            Icon(FeatherIcons.Edit2, "Edit $title", tint = Kaleido.Ink, modifier = Modifier.size(20.dp))
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth().border(1.dp, Kaleido.Edge).background(Kaleido.Paper)) {
+        val cardWidth = maxWidth
+        val single = notebook.pageIds.size == 1
+        val compactHeader = single && cardWidth >= 292.dp
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).heightIn(min = 48.dp)
+                    .then(if (onRename != null) Modifier.noRippleClickable(onRename)
+                        .semantics { contentDescription = "Rename ${title}" } else Modifier)
+                    .padding(vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+                    Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = Kaleido.Ink)
+                    subtitle?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = 13.sp, color = Kaleido.Muted) }
+                }
+                syncBadge?.iconOrNull()?.let { icon ->
+                    Icon(icon, syncBadge.label(), tint = Kaleido.Ink, modifier = Modifier.size(16.dp))
+                }
+                if (compactHeader) {
+                    expandButton()
+                    editButton()
+                }
+                actions()
+            }
+            if (page != null) PagePreview(
+                pageId = page, version = version, onPreviewNeeded = onPreviewNeeded,
+                modifier = Modifier.fillMaxWidth().then(if (expanded) Modifier else Modifier.height(previewHeight))
+                    .pointerInput(notebook.id, notebook.pageIds, page) {
+                        val threshold = 48.dp.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var moved = false
+                            var horizontal = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed || event.changes.count { it.pressed } > 1) break
+                                val delta = change.position - down.position
+                                if (!moved && delta.getDistance() > viewConfiguration.touchSlop) {
+                                    moved = true
+                                    horizontal = down.type == PointerType.Touch && abs(delta.x) > abs(delta.y) * 1.35f
+                                }
+                                if (horizontal) change.consume()
+                                if (!change.pressed) {
+                                    if (horizontal && abs(delta.x) >= threshold) turn(if (delta.x < 0) 1 else -1)
+                                    else if (!moved) { change.consume(); onEdit(page) }
+                                    break
+                                }
                             }
                         }
                     }
-                }
-                .clipToBounds().semantics {
-                    contentDescription = "${title} ink preview"
-                    onClick { onEdit(page); true }
-                },
-            contentScale = ContentScale.FillWidth, alignment = Alignment.TopStart,
-            expandToContent = expanded,
-        ) else Box(Modifier.fillMaxWidth().height(previewHeight).background(Kaleido.Canvas))
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = maxWidth
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (notebook.pageIds.size > 1 && cardWidth >= 264.dp) SquareButton(48.dp, { turn(-1) }) {
-                Icon(FeatherIcons.ChevronLeft, "Previous page of ${title}", tint = Kaleido.Ink)
-            }
-            if (page != null) {
-                Box(Modifier.weight(1f)) {
-                    SquareButton(48.dp, { pagesMenu = true }, Modifier.fillMaxWidth()
-                        .semantics {
-                            contentDescription = "Preview pages of ${title}"
-                            customActions = listOf(CustomAccessibilityAction("Previous page") { turn(-1) },
-                                CustomAccessibilityAction("Next page") { turn(1) })
-                        }) { Text("${index + 1}/${notebook.pageIds.size} ▾", color = Kaleido.Ink,
-                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    if (pagesMenu) ActionMenu(onDismiss = { pagesMenu = false }) {
-                        if (index > 0) MenuAction("Previous page", { turn(-1); pagesMenu = false })
-                        if (index < notebook.pageIds.lastIndex) MenuAction("Next page", { turn(1); pagesMenu = false })
-                        MenuAction(if (expanded) "Collapse preview" else "Expand preview", { onExpand(); pagesMenu = false })
-                        if (onRenamePage != null) MenuAction("Rename page", { pagesMenu = false; onRenamePage(page) })
+                    .clipToBounds().semantics {
+                        contentDescription = "${title} ink preview"
+                        onClick { onEdit(page); true }
+                    },
+                contentScale = ContentScale.FillWidth, alignment = Alignment.TopStart,
+                expandToContent = expanded,
+            ) else Box(Modifier.fillMaxWidth().height(previewHeight).background(Kaleido.Canvas))
+            if (!compactHeader) {
+                RowRule()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (notebook.pageIds.size > 1 && cardWidth >= 264.dp) PreviewButton({ turn(-1) }, enabled = index > 0) {
+                        Icon(FeatherIcons.ChevronLeft, "Previous page of ${title}", tint = Kaleido.Ink)
                     }
+                    if (single) {
+                        Spacer(Modifier.weight(1f))
+                    } else if (page != null) {
+                        Box(Modifier.weight(1f)) {
+                            PreviewButton({ pagesMenu = true }, Modifier.fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Preview pages of ${title}"
+                                    customActions = listOf(CustomAccessibilityAction("Previous page") { turn(-1) },
+                                        CustomAccessibilityAction("Next page") { turn(1) })
+                                }) { Text("${index + 1}/${notebook.pageIds.size} ▾", color = Kaleido.Ink,
+                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            if (pagesMenu) ActionMenu(onDismiss = { pagesMenu = false }) {
+                                if (index > 0) MenuAction("Previous page", { turn(-1); pagesMenu = false })
+                                if (index < notebook.pageIds.lastIndex) MenuAction("Next page", { turn(1); pagesMenu = false })
+                                MenuAction(if (expanded) "Collapse preview" else "Expand preview", { onExpand(); pagesMenu = false })
+                                if (onRenamePage != null) MenuAction("Rename page", { pagesMenu = false; onRenamePage(page) })
+                            }
+                        }
+                    } else Text("No pages", fontSize = 13.sp,
+                        color = Kaleido.Muted, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    if (notebook.pageIds.size > 1 && cardWidth >= 264.dp) PreviewButton({ turn(1) }, enabled = index < notebook.pageIds.lastIndex) {
+                        Icon(FeatherIcons.ChevronRight, "Next page of ${title}", tint = Kaleido.Ink)
+                    }
+                    if (cardWidth >= 156.dp || single) expandButton()
+                    editButton()
                 }
-            } else Text("No pages", fontSize = 13.sp,
-                color = Kaleido.Muted, modifier = Modifier.weight(1f).padding(start = 8.dp))
-            if (notebook.pageIds.size > 1 && cardWidth >= 264.dp) SquareButton(48.dp, { turn(1) }) {
-                Icon(FeatherIcons.ChevronRight, "Next page of ${title}", tint = Kaleido.Ink)
-            }
-            if (cardWidth >= 156.dp) SquareButton(48.dp, onExpand) {
-                Icon(if (expanded) FeatherIcons.Minimize2 else FeatherIcons.Maximize2,
-                    if (expanded) "Collapse ${title}" else "Expand ${title} in place", tint = Kaleido.Ink)
-            }
-            SquareButton(48.dp, { onEdit(page) }) {
-                Icon(FeatherIcons.Edit2, "Edit ${title}", tint = Kaleido.Ink)
             }
         }
-        }
+    }
+}
+
+@Composable
+private fun PreviewButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.size(48.dp).then(if (enabled) Modifier.noRippleClickable(onClick) else Modifier),
+        contentAlignment = Alignment.Center) {
+        if (enabled) content()
     }
 }

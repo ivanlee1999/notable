@@ -868,11 +868,14 @@ private fun NotebookEntry(
     }
     val options: @Composable () -> Unit = {
         Box {
-            SquareButton(48.dp, { isMoreOpen = true }) {
-                Icon(FeatherIcons.MoreVertical, "${title} options", tint = Kaleido.Ink)
+            Box(Modifier.size(48.dp).noRippleClickable { isMoreOpen = true }, contentAlignment = Alignment.Center) {
+                Icon(FeatherIcons.MoreVertical, "$title options", tint = Kaleido.Ink)
             }
             if (isMoreOpen) ActionMenu(onDismiss = { isMoreOpen = false }) {
                 MenuAction("Pages", { isMoreOpen = false; onNavigateToPages(book.id) })
+                book.pageIds.singleOrNull()?.let { page ->
+                    MenuAction("Rename page", { isMoreOpen = false; renamePage = page; renaming = true })
+                }
                 MenuAction("Notebook details", { isMoreOpen = false; isSettingsOpen = true })
             }
         }
