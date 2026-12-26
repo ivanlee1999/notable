@@ -50,6 +50,25 @@ class FlowTextViewModelTest {
 
     @After fun cleanup() { model.viewModelScope.cancel(); scope.cancel(); Dispatchers.resetMain() }
 
+    @Test fun attachingABlankFieldDoesNotReloadItAndOnlyRealBlurRefreshesIt() = runTest(dispatcher) {
+        loaded = document(emptyList())
+        model.open("page")
+        runCurrent()
+        val original = model.state.value.document
+        model.focus("run", false)
+        runCurrent()
+        assertSame(original, model.state.value.document)
+        coVerify(exactly = 1) { repository.load("page") }
+
+        model.focus("run", true)
+        loaded = document(listOf(a))
+        model.focus("run", false)
+        model.focus("run", false) // The field is disposed after losing focus.
+        runCurrent()
+        coVerify(exactly = 2) { repository.load("page") }
+        assertEquals("A", model.state.value.document!!.runs.getValue("run").source)
+    }
+
     @Test fun compositionIsDurableButDoesNotAutosaveUntilTheImeCommits() = runTest(dispatcher) {
         model.open("page"); runCurrent()
         model.change("run", "中", true)

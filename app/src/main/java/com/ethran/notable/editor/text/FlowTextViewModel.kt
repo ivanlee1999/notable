@@ -187,7 +187,16 @@ class FlowTextViewModel @Inject constructor(
     }
 
     fun focus(token: String, active: Boolean) {
-        if (active) focusedRuns += token else { focusedRuns -= token; composingRuns -= token; refreshIfClean() }
+        if (active) {
+            focusedRuns += token
+            return
+        }
+        // Compose also reports false when attaching a field. Reloading on that
+        // initial event gives a blank page a new run token and replaces the
+        // field before it can receive the first tap or keystroke.
+        if (!focusedRuns.remove(token)) return
+        composingRuns -= token
+        refreshIfClean()
     }
 
     fun prepareForTyping(hasCanvas: Boolean) {

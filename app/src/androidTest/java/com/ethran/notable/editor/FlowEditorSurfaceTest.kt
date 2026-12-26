@@ -120,6 +120,19 @@ class FlowEditorSurfaceTest {
         field.assertTextContains("Updated text", substring = true)
     }
 
+    @Test fun focusOnAnEmptyPageIsReadyForTheFirstKeystrokeWithoutAnotherTap() {
+        render()
+        val field = compose.onNodeWithContentDescription("Entry text")
+        field.assertIsNotFocused()
+        compose.onNodeWithText("Focus").performClick()
+        field.assertIsFocused().performTextInput("The morning trail")
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        field.assertTextEquals("The morning trail")
+        compose.runOnIdle {
+            assertEquals("The morning trail", model.state.value.document!!.runs.getValue("run").source)
+        }
+    }
+
     @Test fun focusKeepsTheSameTextFieldAndBackRestoresTools() {
         render()
         val field = compose.onNodeWithContentDescription("Entry text")

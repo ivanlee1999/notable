@@ -108,10 +108,14 @@ fun FlowEditorSurface(
                     }
                     Spacer(Modifier.height(18.dp))
                 }
+                val writingTarget = if (focusMode) {
+                    active?.takeIf { it in document.runs } ?: document.runs.keys.firstOrNull()
+                } else null
                 document.parts.forEach { part -> when (part) {
                     is FlowPart.Text -> document.runs[part.token]?.let { run ->
                         key(document.pageId, run.token) {
                             FlowRunField(run, format?.takeIf { active == run.token },
+                                requestWritingFocus = writingTarget == run.token,
                                 currentSource = {
                                     model.state.value.document?.takeIf { it.pageId == document.pageId }
                                         ?.runs?.get(run.token)?.source
@@ -178,10 +182,14 @@ internal fun FlowRunField(
     onFocus: (Boolean) -> Unit,
     onChange: (String, Boolean) -> Unit,
     onNewThought: () -> Unit,
+    requestWritingFocus: Boolean = false,
 ) {
     var value by remember(run.token) { mutableStateOf(TextFieldValue(run.source)) }
     val requester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(requestWritingFocus) {
+        if (requestWritingFocus && !focused) requester.requestFocus()
+    }
     LaunchedEffect(run.source) {
         // A hardware key can arrive between composition and this effect. Replaying
         // the older frame would clamp the caret behind the newly typed character.
