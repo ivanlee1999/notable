@@ -368,6 +368,9 @@
     <string name="pen_name_charcoal_classic">Charcoal (classic)</string>
     <string name="pen_name_calligraphy">Calligraphy</string>
 
+    <string name="writing_focus">Focus mode</string>
+    <string name="writing_focus_short">Focus</string>
+    <string name="writing_focus_exit">Back restores the tools</string>
     <string name="toolbar_element_menu">Menu</string>
 
     <string name="editor_title_bar_back">Back</string>

@@ -117,6 +117,10 @@ fun EditorView(
     }
 
     BackHandler(enabled = !isQuickNavOpen) {
+        if (!flowOpen && viewModel.toolbarState.value.isWritingFocus) {
+            viewModel.onToolbarAction(ToolbarAction.SetWritingFocus(false))
+            return@BackHandler
+        }
         scope.launch {
             if (!flowOpen || flowModel.flush()) {
                 onExitRequested()
@@ -381,11 +385,13 @@ fun EditorView(
                     onTags = if (flowState.document?.pageId == toolbarState.pageId) ({ openTopics() }) else null,
                     onSwitchNotebook = openNoteSwitcher,
                     onNewEntry = onNewEntry,
+                    focusMode = toolbarState.isWritingFocus,
+                    onFocusModeChange = { viewModel.onToolbarAction(ToolbarAction.SetWritingFocus(it)) },
                     onRename = { rename() })
             } else {
             // Everything the docked chrome covers: the rail's band, plus the title bar along
             // the top of what it leaves.
-            val chromeInset = editorChromeInset(toolbarState.isToolbarOpen)
+            val chromeInset = editorChromeInset(toolbarState.showsEditorChrome)
 
             // The page occupies what the chrome leaves, rather than running underneath it.
             //
@@ -430,7 +436,7 @@ fun EditorView(
                 viewModel = viewModel, onDrawingStateCheck = { viewModel.updateDrawingState() })
             // Inside the rail's band only: the title bar runs along the top of what the rail
             // leaves, the way it does beside a left-docked rail in the design.
-            if (toolbarState.isToolbarOpen) {
+            if (toolbarState.showsEditorChrome) {
                 Box(Modifier.padding(toolbarInset(true))) {
                     EditorTitleBar(
                         uiState = toolbarState,

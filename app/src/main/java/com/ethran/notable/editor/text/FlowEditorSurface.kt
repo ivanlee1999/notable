@@ -1,5 +1,8 @@
 package com.ethran.notable.editor.text
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import com.ethran.notable.R
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +51,8 @@ fun FlowEditorSurface(
     onTags: (() -> Unit)?,
     onSwitchNotebook: () -> Unit,
     onNewEntry: (String, String) -> Unit,
+    focusMode: Boolean,
+    onFocusModeChange: (Boolean) -> Unit,
     onRename: (() -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -57,20 +62,31 @@ fun FlowEditorSurface(
     var active by remember(document?.pageId) { mutableStateOf(document?.runs?.keys?.firstOrNull()) }
     var format by remember { mutableStateOf<Pair<Long, FlowFormat>?>(null) }
     var history by remember { mutableStateOf(false) }
+    BackHandler(enabled = focusMode) { onFocusModeChange(false) }
     val clipboard = LocalClipboardManager.current
     fun leave(action: () -> Unit) {
         focus.clearFocus()
         scope.launch { if (model.flush()) action() }
     }
-    Column(Modifier.fillMaxSize().background(Kaleido.Paper).imePadding()) {
-        Row(Modifier.fillMaxWidth().height(49.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextAction("‹", { leave(onBack) }, Modifier.size(48.dp).semantics { contentDescription = "Back to journal" })
-            Text(title, Modifier.weight(1f).clickable { leave(onRename ?: onSwitchNotebook) }, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = Kaleido.Ink)
-            TextAction("Ink", { leave(onInk) }, Modifier.height(48.dp).semantics { contentDescription = "Return to handwriting" })
-            onTags?.let { TextAction("#", it, Modifier.size(48.dp).semantics { contentDescription = "Edit tags" }) }
+    Column(Modifier.fillMaxSize().background(Kaleido.Paper).imePadding().onPreviewKeyEvent { event ->
+        if (focusMode && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+            onFocusModeChange(false)
+            true
+        } else false
+    }) {
+        if (!focusMode) {
+            Row(Modifier.fillMaxWidth().height(49.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextAction("‹", { leave(onBack) }, Modifier.size(48.dp).semantics { contentDescription = "Back to journal" })
+                Text(title, Modifier.weight(1f).clickable { leave(onRename ?: onSwitchNotebook) }, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = Kaleido.Ink)
+                val focusLabel = stringResource(R.string.writing_focus)
+                TextAction(stringResource(R.string.writing_focus_short), { onFocusModeChange(true) },
+                    Modifier.height(48.dp).semantics { contentDescription = focusLabel })
+                TextAction("Ink", { leave(onInk) }, Modifier.height(48.dp).semantics { contentDescription = "Return to handwriting" })
+                onTags?.let { TextAction("#", it, Modifier.size(48.dp).semantics { contentDescription = "Edit tags" }) }
+            }
+            RowRule()
         }
-        RowRule()
         if (state.error != null) Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(state.error!!, color = Kaleido.Ink, fontSize = 14.sp)
             Row {
@@ -107,25 +123,27 @@ fun FlowEditorSurface(
                 } }
             }
         }
-        RowRule()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            listOf("B" to FlowFormat.BOLD, "I" to FlowFormat.ITALIC, "H" to FlowFormat.HEADING,
-                "☑" to FlowFormat.CHECKLIST, "↗" to FlowFormat.LINK).forEach { (label, kind) ->
-                TextAction(label, { format = System.nanoTime() to kind }, Modifier.weight(1f).height(44.dp).semantics {
-                    contentDescription = when (kind) {
-                        FlowFormat.BOLD -> "Bold text"; FlowFormat.ITALIC -> "Italic text"; FlowFormat.HEADING -> "Heading"
-                        FlowFormat.CHECKLIST -> "Checklist"; FlowFormat.LINK -> "Insert link"; FlowFormat.LIST -> "Bullet list"
-                    }
-                })
+        if (!focusMode) {
+            RowRule()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                listOf("B" to FlowFormat.BOLD, "I" to FlowFormat.ITALIC, "H" to FlowFormat.HEADING,
+                    "☑" to FlowFormat.CHECKLIST, "↗" to FlowFormat.LINK).forEach { (label, kind) ->
+                    TextAction(label, { format = System.nanoTime() to kind }, Modifier.weight(1f).height(44.dp).semantics {
+                        contentDescription = when (kind) {
+                            FlowFormat.BOLD -> "Bold text"; FlowFormat.ITALIC -> "Italic text"; FlowFormat.HEADING -> "Heading"
+                            FlowFormat.CHECKLIST -> "Checklist"; FlowFormat.LINK -> "Insert link"; FlowFormat.LIST -> "Bullet list"
+                        }
+                    })
+                }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            if (!document?.versions.isNullOrEmpty()) TextAction("${document!!.versions.size} versions", { history = true },
-                Modifier.semantics { contentDescription = "Previous text versions" })
-            else Text(if ((document?.revision ?: 0) <= state.durableRevision) "Saved on device" else "Saving…",
-                color = Kaleido.Muted, fontSize = 12.sp)
-            TextAction("+ New thought", { focus.clearFocus(); scope.launch { model.newThought(onNewEntry) } })
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                if (!document?.versions.isNullOrEmpty()) TextAction("${document!!.versions.size} versions", { history = true },
+                    Modifier.semantics { contentDescription = "Previous text versions" })
+                else Text(if ((document?.revision ?: 0) <= state.durableRevision) "Saved on device" else "Saving…",
+                    color = Kaleido.Muted, fontSize = 12.sp)
+                TextAction("+ New thought", { focus.clearFocus(); scope.launch { model.newThought(onNewEntry) } })
+            }
         }
     }
     if (history) Dialog(onDismissRequest = { history = false }) {

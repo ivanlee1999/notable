@@ -64,6 +64,21 @@ class ToolRailTest {
     @get:Rule
     val composeGate = ComposeUiSupportRule(composeRule)
 
+    @Test fun focusedPaperHasNeitherRailNorFloatingPen() {
+        rail(state().copy(isWritingFocus = true))
+        composeRule.onNodeWithContentDescription("open toolbar").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("More tools").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Undo").assertDoesNotExist()
+    }
+
+    @Test fun focusMenuSendsOneActionAndExplainsBack() {
+        val actions = mutableListOf<ToolbarAction>()
+        composeRule.setContent { ToolbarMenu(state(), { actions += it }, fromTitleBar = true) }
+        composeRule.onNodeWithText("Back restores the tools").assertIsDisplayed()
+        composeRule.onNodeWithText("Focus mode").performClick()
+        composeRule.runOnIdle { assertEquals(listOf(ToolbarAction.SetWritingFocus(true)), actions) }
+    }
+
     private val ballpen = ToolbarPen.DEFAULT_PENS.first { it.id == "ball" }
 
     companion object {

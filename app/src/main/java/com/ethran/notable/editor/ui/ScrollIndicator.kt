@@ -47,7 +47,7 @@ fun ScrollIndicator(viewModel: EditorViewModel, page: PageView) {
         val indicatorSizeDp = thumb.sizeFraction * this.maxHeight.value
         val indicatorPositionDp = thumb.offsetFraction * this.maxHeight.value
 
-        if (!toolbarState.isToolbarOpen) return@BoxWithConstraints
+        if (!toolbarState.showsEditorChrome) return@BoxWithConstraints
 
         Box(
             modifier = Modifier
@@ -93,7 +93,7 @@ fun HorizontalScrollIndicator(viewModel: EditorViewModel, page: PageView) {
             val indicatorSizeDp = thumb.sizeFraction * this.maxWidth.value
             val indicatorPositionDp = thumb.offsetFraction * this.maxWidth.value
 
-            if (!toolbarState.isToolbarOpen) return@BoxWithConstraints
+            if (!toolbarState.showsEditorChrome) return@BoxWithConstraints
 
             Box(
                 modifier = Modifier

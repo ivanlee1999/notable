@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.Text
+import androidx.compose.ui.unit.sp
+import com.ethran.notable.ui.noRippleClickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -97,6 +101,13 @@ private fun ToolbarMenuContent(
                 }
             }
         } else {
+            Column(Modifier.fillMaxWidth().noRippleClickable {
+                onAction(ToolbarAction.SetWritingFocus(true))
+            }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(stringResource(R.string.writing_focus), fontSize = 15.sp, color = Kaleido.Ink)
+                Text(stringResource(R.string.writing_focus_exit), fontSize = 13.sp, color = Kaleido.Muted)
+            }
+            RowRule()
             MenuAction("Library", { run(ToolbarAction.NavigateToLibrary) })
             if (uiState.notebookId != null) MenuAction("Pages", { run(ToolbarAction.NavigateToPages) })
             MenuAction(stringResource(R.string.change_background), { run(ToolbarAction.ToggleBackgroundSelector(true)) })

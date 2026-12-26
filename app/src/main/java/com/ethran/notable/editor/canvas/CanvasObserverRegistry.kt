@@ -278,11 +278,11 @@ class CanvasObserverRegistry(
     private fun observeToolbar() {
         observerScope.launch {
             viewModel.toolbarState
-                .map { it.isToolbarOpen }
+                .map { it.showsEditorChrome }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { isToolbarOpen ->
-                    log.v("istoolbaropen change: $isToolbarOpen")
+                .collect { visible ->
+                    log.v("Editor chrome visible: $visible")
                     inputHandler.updateActiveSurface()
                     inputHandler.updatePenAndStroke()
                     refreshManager.refreshUi(null)

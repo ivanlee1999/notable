@@ -268,6 +268,9 @@
     <string name="pen_name_fountain">Pióro wieczne</string>
     <string name="pen_name_marker">Zakreślacz</string>
 
+    <string name="writing_focus">Tryb skupienia</string>
+    <string name="writing_focus_short">Skupienie</string>
+    <string name="writing_focus_exit">Wstecz przywraca narzędzia</string>
     <string name="toolbar_element_menu">Menu</string>
 
 

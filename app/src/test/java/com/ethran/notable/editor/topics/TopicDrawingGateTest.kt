@@ -3,6 +3,9 @@ package com.ethran.notable.editor.topics
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.ToolbarUiState
+import com.ethran.notable.editor.ToolbarAction
+import com.ethran.notable.data.datastore.EditorSettingCacheManager
+import io.mockk.verify
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
 import io.mockk.coEvery
@@ -24,6 +27,42 @@ class TopicDrawingGateTest {
         assertFalse(ToolbarUiState(isToolOptionsOpen = true).isDrawingAllowed)
         assertTrue(ToolbarUiState().isDrawingAllowed)
     }
+    @Test fun focusClosesTheMenuWithoutChangingToolPreferencesOrBypassingTheDrawingGate() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val cache = mockk<EditorSettingCacheManager>(relaxed = true)
+        val model = EditorViewModel(context = mockk(relaxed = true), appRepository = mockk(relaxed = true),
+            editorSettingCacheManager = cache, exportEngine = mockk(relaxed = true),
+            pageDataManager = mockk(relaxed = true), syncOrchestrator = mockk(relaxed = true),
+            couchSyncHost = mockk(relaxed = true), snackDispatcher = mockk(relaxed = true),
+            historyFactory = mockk(relaxed = true), appScope = backgroundScope)
+        try {
+            val original = model.toolbarState.value
+            model.onToolbarAction(ToolbarAction.ToggleMenu)
+            assertFalse(model.toolbarState.value.isDrawingAllowed)
+            model.onToolbarAction(ToolbarAction.SetWritingFocus(true))
+            assertFalse(model.toolbarState.value.showsEditorChrome)
+            assertTrue(model.toolbarState.value.isDrawingAllowed)
+            model.setTopicPickerOpen(true)
+            assertFalse(model.toolbarState.value.isDrawingAllowed)
+            model.setTopicPickerOpen(false)
+            // Swiping onto a typed page keeps focus but suspends the pen until returning to ink.
+            model.setFlowTextOpen(true)
+            assertTrue(model.toolbarState.value.isWritingFocus)
+            assertFalse(model.toolbarState.value.isDrawingAllowed)
+            model.setFlowTextOpen(false)
+            assertTrue(model.toolbarState.value.isWritingFocus)
+            model.onToolbarAction(ToolbarAction.ToggleToolbar)
+            assertEquals(original, model.toolbarState.value)
+            model.onToolbarAction(ToolbarAction.SetWritingFocus(true))
+            model.onToolbarAction(ToolbarAction.SetWritingFocus(false))
+            assertEquals(original, model.toolbarState.value)
+            verify(exactly = 0) { cache.setEditorSettings(any()) }
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun olderDelayedResumeCannotDrawBehindTopicPicker() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         mockkObject(DeviceCompat)

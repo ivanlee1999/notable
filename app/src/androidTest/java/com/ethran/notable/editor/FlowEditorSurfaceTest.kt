@@ -38,6 +38,7 @@ class FlowEditorSurfaceTest {
     private lateinit var model: FlowTextViewModel
     private val opened = AtomicReference<Pair<String, String>?>(null)
     private var left = false
+    private lateinit var dispatcher: androidx.activity.OnBackPressedDispatcher
 
     private fun render(failSave: Boolean = false) {
         val sequence = AtomicLong()
@@ -61,7 +62,12 @@ class FlowEditorSurfaceTest {
         coEvery { journal.createEntry(any(), any()) } returns ("new-book" to "new-page")
         model = FlowTextViewModel(repository, journal, mockk<PageContentRenderer>(), scope, Dispatchers.IO)
         model.open("page")
-        compose.setContent { FlowEditorSurface(model, "Today", { left = true }, {}, {}, {}, { page, book -> opened.set(page to book) }) }
+        val focus = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            dispatcher = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            FlowEditorSurface(model, "Today", { left = true }, {}, {}, {}, { page, book -> opened.set(page to book) },
+                focusMode = focus.value, onFocusModeChange = { focus.value = it })
+        }
         compose.waitUntil(5_000) { model.state.value.document != null }
     }
 
@@ -90,6 +96,24 @@ class FlowEditorSurfaceTest {
         assertTrue(saved.last().runs.single().source.contains("\n"))
         assertTrue(saved.last().runs.single().source.contains("- [ ]"))
         assertTrue(saved.any { it.runs.single().intendedIds.isNotEmpty() })
+    }
+
+    @Test fun focusKeepsTheSameTextFieldAndBackRestoresTools() {
+        render()
+        val field = compose.onNodeWithContentDescription("Entry text")
+        field.performClick().performTextInput("A quiet")
+        compose.onNodeWithText("Focus").performClick()
+        compose.onNodeWithContentDescription("Checklist").assertDoesNotExist()
+        compose.onNodeWithText("+ New thought").assertDoesNotExist()
+        compose.onNodeWithText("Today").assertDoesNotExist()
+        field.assertIsFocused().performTextInput(" page")
+        compose.runOnIdle {
+            dispatcher.onBackPressed()
+        }
+        compose.onNodeWithText("Focus").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Checklist").assertExists()
+        field.assertTextContains("A quiet page", substring = true)
+        assertFalse(left)
     }
 
     @Test fun aFailedSaveKeepsTheEditableTextAndBlocksLeaving() {

@@ -108,6 +108,7 @@ fun ToolbarContent(
         )
     }
 
+    if (uiState.isWritingFocus) return
     if (!uiState.isToolbarOpen) {
         CollapsedToolbarButton(uiState, onAction)
         return

@@ -90,7 +90,9 @@ data class ToolbarUiState(
     val backgroundPageNumber: Int = 0,
 
     // Toolbar visibility & menus
+    // Focus is temporary. Keep the chosen dock/collapse state in the normal settings cache.
     val isToolbarOpen: Boolean = true,
+    val isWritingFocus: Boolean = false,
     val isMenuOpen: Boolean = false,
     val isStrokeSelectionOpen: Boolean = false,
     val isBackgroundSelectorModalOpen: Boolean = false,
@@ -125,6 +127,8 @@ data class ToolbarUiState(
     val activePenSetting: PenSetting
         get() = penSettings[penPresetId] ?: PenSetting(5f, android.graphics.Color.BLACK)
 
+    val showsEditorChrome: Boolean get() = isToolbarOpen && !isWritingFocus
+
     val isDrawingAllowed: Boolean
         get() = !isSelectionActive && !isTextEditing && !isTopicPickerOpen && !isFlowTextOpen && !isToolOptionsOpen &&
                 !(isMenuOpen || isStrokeSelectionOpen || isBackgroundSelectorModalOpen)
@@ -139,6 +143,7 @@ data class ToolbarUiState(
 sealed class ToolbarAction {
     data class UpdateToolOptionsOpen(val isOpen: Boolean) : ToolbarAction()
     object ToggleToolbar : ToolbarAction()
+    data class SetWritingFocus(val enabled: Boolean) : ToolbarAction()
     data class ChangeMode(val mode: Mode) : ToolbarAction()
     data class ChangePen(val presetId: String) : ToolbarAction()
     data class ChangePenSetting(val presetId: String, val setting: PenSetting) : ToolbarAction()
@@ -346,10 +351,19 @@ class EditorViewModel @Inject constructor(
                 _toolbarState.update { it.copy(isToolOptionsOpen = action.isOpen) }
                 updateDrawingState()
             }
-            is ToolbarAction.ToggleToolbar -> {
-                _toolbarState.update { it.copy(isToolbarOpen = !it.isToolbarOpen) }
+            is ToolbarAction.SetWritingFocus -> {
+                _toolbarState.update { it.copy(isWritingFocus = action.enabled, isMenuOpen = false) }
                 updateDrawingState()
-                saveToolbarState()
+            }
+            is ToolbarAction.ToggleToolbar -> {
+                // The configured toolbar gesture also restores the tools while focused.
+                if (_toolbarState.value.isWritingFocus) {
+                    _toolbarState.update { it.copy(isWritingFocus = false) }
+                } else {
+                    _toolbarState.update { it.copy(isToolbarOpen = !it.isToolbarOpen) }
+                    saveToolbarState()
+                }
+                updateDrawingState()
             }
 
             is ToolbarAction.ChangeMode -> {
