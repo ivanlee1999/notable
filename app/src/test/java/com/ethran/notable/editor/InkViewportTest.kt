@@ -45,4 +45,12 @@ class InkViewportTest {
         assertEquals(716f, atPenDown.pageY(drawnAtScreenY), 0.001f)
         assertEquals(520f, atPenUp.pageY(drawnAtScreenY), 0.001f)
     }
+
+    @Test
+    fun `selection guides repaint in surface pixels even when zoomed and scrolled`() {
+        val viewport = InkViewport(Offset(40f, 100f), zoom = 2f)
+        assertEquals(90f, viewport.screenX(85f), 0.001f)
+        assertEquals(460f, viewport.screenY(330f), 0.001f)
+        assertEquals(0f, viewport.screenY(viewport.pageY(0f)), 0.001f)
+    }
 }

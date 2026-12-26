@@ -13,9 +13,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -52,9 +50,6 @@ class DrawCanvas(
         // tool types so a palm-only CANCEL cannot leave the old stroke and viewport held.
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             cancelFallbackStroke()
-            if (!DeviceCompat.isOnyxDevice) {
-                glRenderer.frontBufferRenderer?.cancel()
-            }
             parent?.requestDisallowInterceptTouchEvent(false)
             return super.dispatchTouchEvent(event)
         }
@@ -66,22 +61,11 @@ class DrawCanvas(
         // 2. Intercept at the highest level if a stylus is present
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
-            parent?.requestDisallowInterceptTouchEvent(true)
+            parent?.requestDisallowInterceptTouchEvent(event.actionMasked != MotionEvent.ACTION_UP)
 
-
-            // NATIVE ERASER INDICATOR:
-            // On Onyx devices the eraser stroke is now rendered natively by the firmware
-            // (see einkHelper.setupSurface -> setEraserRawDrawingEnabled), so we no longer
-            // route erase touches into the OpenGL front-buffer renderer. Non-Onyx devices
-            // still use OpenGL as their only renderer. The original condition is kept
-            // (commented) as a reference. See docs/onyx-sdk/onyx-native-eraser-indicator.md.
-            // if (!DeviceCompat.isOnyxDevice || inputHandler.isErasing) {
-            if (compatibilityInput ||
-                (DeviceCompat.isOnyxDevice && !inputHandler.usesRawInput)) {
-                collectStrokeWithoutFirmware(event)
-            } else if (!DeviceCompat.isOnyxDevice) {
-                glRenderer.onTouchListener.onTouch(this, event)
-            }
+            // The firmware and the Android collector are mutually exclusive. A front-buffer
+            // preview alone never reaches the page bitmap, undo stack or database.
+            if (!inputHandler.usesRawInput) collectStrokeWithoutFirmware(event)
 
             // Consume completely. This prevents Compose underneath from ever
             // seeing this event IF the stylus was the first thing to touch the screen.
@@ -91,11 +75,8 @@ class DrawCanvas(
     }
 
     /**
-     * The stroke path for an ONYX device whose raw channel never opened — see
-     * [OnyxInputHandler.usesRawInput]. Reproduces the two things the firmware would be
-     * enforcing on our behalf: strokes only while the editor is actually in drawing mode,
-     * and only outside the docked chrome — the rail's band and the title bar above the
-     * paper.
+     * Use Android pen events when the native driver is unavailable or disabled.
+     * Keep the same drawing-mode and paper bounds as the firmware path.
      */
     private fun collectStrokeWithoutFirmware(event: MotionEvent) {
         if (!viewModel.toolbarState.value.isDrawing) {
@@ -179,23 +160,15 @@ class DrawCanvas(
         return super.performClick()
     }
 
-    var glRenderer = OpenGLRenderer(this)
-
-    private val strokeHistoryBatch = mutableListOf<String>()
     internal fun commitToHistory() {
-        if (strokeHistoryBatch.isNotEmpty()) history.addOperationsToHistory(
-            operations = listOf(
-                Operation.DeleteStroke(strokeHistoryBatch.map { it })
-            )
-        )
-        strokeHistoryBatch.clear()
-        //testing if it will help with undo hiding strokes.
-        refreshManager.drawCanvasToView(null)
+        history.flushInk()
+        // Native ink also needs a replacement for strokes outside the sheet or
+        // below the seam, even though those never enter this page's history.
+        if (inputHandler.ownsRawDrawing) refreshManager.drawCanvasToView(null)
     }
 
-
     val inputHandler =
-        OnyxInputHandler(this, page, viewModel, history, coroutineScope, strokeHistoryBatch)
+        OnyxInputHandler(this, page, viewModel, history, coroutineScope)
     val refreshManager = CanvasRefreshManager(this, page, viewModel, inputHandler.touchHelper)
 
     /** Only ever used when the firmware raw channel is absent; see [collectStrokeWithoutFirmware]. */
@@ -227,10 +200,6 @@ class DrawCanvas(
 
     fun init() {
         log.i("Initializing Canvas")
-        glRenderer = OpenGLRenderer(this@DrawCanvas)
-        if (!DeviceCompat.isOnyxDevice && !compatibilityInput) glRenderer.attachSurfaceView(this)
-
-
         val surfaceCallback: SurfaceHolder.Callback = object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 log.i("surface created $holder")

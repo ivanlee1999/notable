@@ -155,8 +155,9 @@ class CanvasRefreshManager(
                         drawCanvas.drawFallbackPreview(canvas)
                         if (viewModel.toolbarState.value.mode == Mode.Select) {
                             viewModel.selectionState.firstPageCut?.let { cutPoints ->
+                                val viewport = page.currentViewport
                                 val path = pointsToPath(cutPoints.map {
-                                    SimplePointF(it.x - page.scroll.x, it.y - page.scroll.y)
+                                    SimplePointF(viewport.screenX(it.x), viewport.screenY(it.y))
                                 })
                                 canvas.drawPath(path, selectPaint)
                             }

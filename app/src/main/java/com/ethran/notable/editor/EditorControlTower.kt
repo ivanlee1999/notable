@@ -77,7 +77,6 @@ class EditorControlTower(
                 // Switch to Main thread for Compose state mutations
                 withContext(Dispatchers.Main) {
                     viewModel.changePage(pageId)
-                    history.cleanHistory()
                 }
                 refreshScreen()
             }
@@ -337,10 +336,9 @@ class EditorControlTower(
         enterPage(prevId)
     }
 
-    /** Enters exactly [pageId], dropping the undo history the way every navigation does. */
+    /** Enters exactly [pageId], leaving history cleanup to the observed page change. */
     private fun enterPage(pageId: String) {
         viewModel.changePage(pageId)
-        history.cleanHistory()
     }
 
     /**
@@ -427,13 +425,11 @@ class EditorControlTower(
     override fun goToNextPage() {
         logEditorControlTower.i("Going to next page")
         viewModel.goToNextPage()
-        history.cleanHistory()
     }
 
     override fun goToPreviousPage() {
         logEditorControlTower.i("Going to previous page")
         viewModel.goToPreviousPage()
-        history.cleanHistory()
     }
 
     override fun onGestureEnd() {

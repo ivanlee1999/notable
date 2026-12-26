@@ -204,17 +204,8 @@ fun getModifiedStrokeEndpoints(
     val baseStartPoint = points.first().toStrokePoint(viewport)
     val baseEndPoint = points.last().toStrokePoint(viewport)
 
-    val startPoint = baseStartPoint.copy(
-        tiltX = points[startIdx].tiltX,
-        tiltY = points[startIdx].tiltY,
-        pressure = points[startIdx].pressure
-    )
-
-    val endPoint = baseEndPoint.copy(
-        tiltX = points[endIdx].tiltX,
-        tiltY = points[endIdx].tiltY,
-        pressure = points[endIdx].pressure
-    )
-
-    return Pair(startPoint, endPoint)
+    // Sample away from pen-down and lift, using the same normalized pressure
+    // as freehand ink. Keep the exact end positions of the user's drag.
+    return points[startIdx].toStrokePoint(viewport).copy(x = baseStartPoint.x, y = baseStartPoint.y) to
+        points[endIdx].toStrokePoint(viewport).copy(x = baseEndPoint.x, y = baseEndPoint.y)
 }

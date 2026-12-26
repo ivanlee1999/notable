@@ -117,6 +117,7 @@ class PageView(
      * cost nothing.
      */
     private val pageSwitchGeneration = AtomicLong(0)
+    internal val historyGeneration get() = pageSwitchGeneration.get()
 
     @Volatile
     var windowedBitmap = createBitmap(viewWidth, viewHeight)

@@ -5,14 +5,10 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import com.ethran.notable.data.db.StrokePoint
-import com.ethran.notable.data.model.SimplePointF
-import com.ethran.notable.editor.utils.pointsToPath
 import io.shipbook.shipbooksdk.ShipBook
-import kotlin.math.abs
 
 private val penStrokesLog = ShipBook.getLogger("PenStrokesLog")
 
@@ -29,19 +25,26 @@ fun drawBallPenStroke(
         this.isAntiAlias = true
     }
 
-    val path = Path()
-    val prePoint = PointF(points[0].x, points[0].y)
-    path.moveTo(prePoint.x, prePoint.y)
+    drawInkPath(canvas, copyPaint, points)
+}
 
-    for (point in points) {
-        // skip strange jump point.
-        if (abs(prePoint.y - point.y) >= 30) continue
-        path.quadTo(prePoint.x, prePoint.y, point.x, point.y)
-        prePoint.x = point.x
-        prePoint.y = point.y
+// Consecutive samples can be far apart when writing quickly or zoomed out.
+// Dropping a sample based on vertical distance also drops every later point
+// beyond that gap. Preserve all finite segments and render a tap as a dot.
+private fun drawInkPath(canvas: Canvas, paint: Paint, points: List<StrokePoint>) {
+    val first = points.firstOrNull() ?: return
+    if (!first.x.isFinite() || !first.y.isFinite()) return
+    val path = Path()
+    path.moveTo(first.x, first.y)
+    var moved = false
+    for (index in 1 until points.size) {
+        val point = points[index]
+        if (!point.x.isFinite() || !point.y.isFinite()) continue
+        if (point.x != first.x || point.y != first.y) moved = true
+        path.lineTo(point.x, point.y)
     }
     try {
-        canvas.drawPath(path, copyPaint)
+        if (moved) canvas.drawPath(path, paint) else canvas.drawPoint(first.x, first.y, paint)
     } catch (e: Exception) {
         penStrokesLog.e("Exception during draw", e)
     }
@@ -55,31 +58,9 @@ val eraserPaint = Paint().apply {
     xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
     isAntiAlias = false
 }
-private val reusablePath = Path()
 fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Float) {
-    eraserPaint.strokeWidth = strokeSize
-
-    reusablePath.reset()
-    if (points.isEmpty()) return
-
-    val prePoint = PointF(points[0].x, points[0].y)
-    reusablePath.moveTo(prePoint.x, prePoint.y)
-
-    for (i in 1 until points.size) {
-        val point = points[i]
-        if (abs(prePoint.y - point.y) >= 30) continue
-        reusablePath.quadTo(prePoint.x, prePoint.y, point.x, point.y)
-        prePoint.x = point.x
-        prePoint.y = point.y
-    }
-
-    try {
-        canvas.drawPath(reusablePath, eraserPaint)
-    } catch (e: Exception) {
-        penStrokesLog.e("Exception during draw", e)
-    }
+    drawInkPath(canvas, Paint(eraserPaint).apply { strokeWidth = strokeSize }, points)
 }
-
 
 fun drawMarkerStroke(
     canvas: Canvas, paint: Paint, strokeSize: Float, points: List<StrokePoint>
@@ -94,9 +75,7 @@ fun drawMarkerStroke(
 
     }
 
-    val path = pointsToPath(points.map { SimplePointF(it.x, it.y) })
-
-    canvas.drawPath(path, copyPaint)
+    drawInkPath(canvas, copyPaint, points)
 }
 
 val selectPaint = Paint().apply {

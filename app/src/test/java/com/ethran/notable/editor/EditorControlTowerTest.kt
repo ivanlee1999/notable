@@ -108,7 +108,7 @@ class EditorControlTowerTest {
         tower.requestScroll(Offset(0f, 240f))
 
         verify(exactly = 1) { viewModel.changePage("page-0") }
-        verify(exactly = 1) { history.cleanHistory() }
+        verify(exactly = 0) { history.cleanHistory() }
         // Entered at its end: scroll preset far past any real extent; the entry clamp lands it.
         verify { pageDataManager.setPageScroll("page-0", Offset(0f, 1e7f)) }
     }
@@ -122,7 +122,7 @@ class EditorControlTowerTest {
         tower.requestPageStep(1)
 
         verify(exactly = 1) { viewModel.goToNextPage() }
-        verify(exactly = 1) { history.cleanHistory() }
+        verify(exactly = 0) { history.cleanHistory() }
     }
 
     /** requestScroll no longer turns pages discretely in any mode. */
@@ -135,5 +135,13 @@ class EditorControlTowerTest {
         verify(exactly = 0) { viewModel.goToNextPage() }
         verify(exactly = 0) { viewModel.goToPreviousPage() }
         coVerify(exactly = 0) { pageDataManager.ensureNextPage(any()) }
+    }
+
+    @Test
+    fun `requesting previous at the first sheet preserves undo`() {
+        every { page.previousPageId } returns null
+        tower.goToPreviousPage()
+        verify(exactly = 1) { viewModel.goToPreviousPage() }
+        verify(exactly = 0) { history.cleanHistory() }
     }
 }

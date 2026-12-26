@@ -1,9 +1,16 @@
 package com.ethran.notable.editor.canvas
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.editor.drawing.drawBallPenStroke
+import com.ethran.notable.editor.drawing.drawMarkerStroke
 import com.ethran.notable.editor.utils.rawInputMaxPressure
 import com.onyx.android.sdk.pen.data.TouchPointList
 import org.junit.Assert.assertEquals
@@ -22,6 +29,23 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class MotionEventStrokeSourceTest {
+
+    @Test
+    fun sparseDiagonalAndStationaryTapSurviveCanvasRendering() {
+        val image = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        val target = Canvas(image)
+        val points = listOf(StrokePoint(10f, 110f), StrokePoint(60f, 60f), StrokePoint(110f, 10f))
+        for (draw in listOf(::drawBallPenStroke, ::drawMarkerStroke)) {
+            image.eraseColor(Color.WHITE)
+            draw(target, Paint().apply { color = Color.BLACK }, 5f, points)
+            for (x in listOf(10, 35, 60, 85, 110)) {
+                assertTrue("Missing diagonal ink at x=$x", image.getPixel(x, 120 - x) != Color.WHITE)
+            }
+            val tap = StrokePoint(12f, 16f)
+            draw(target, Paint().apply { color = Color.BLACK }, 5f, listOf(tap, tap))
+            assertTrue("Missing tap", image.getPixel(12, 16) != Color.WHITE)
+        }
+    }
 
     private val canvas = Rect(0, 0, 1000, 1000)
 
@@ -514,5 +538,18 @@ class MotionEventStrokeSourceTest {
         source.onTouchEvent(event(MotionEvent.ACTION_DOWN, listOf(pen(500f, 980f))), aboveTheRail)
 
         assertTrue(bracket.isEmpty())
+    }
+
+    @Test
+    fun shape_preserves_normalized_pressure_at_both_ends() {
+        source.onTouchEvent(event(MotionEvent.ACTION_DOWN, 10f, 20f, 0.25f), canvas)
+        source.onTouchEvent(event(MotionEvent.ACTION_UP, 60f, 80f, 0.75f), canvas)
+        val (first, last) = com.ethran.notable.editor.utils.getModifiedStrokeEndpoints(
+            collected!!.points, com.ethran.notable.editor.InkViewport.Identity
+        )
+        assertEquals(0.25f, requireNotNull(first.pressure), 0.001f)
+        assertEquals(0.75f, requireNotNull(last.pressure), 0.001f)
+        assertEquals(10f, first.x, 0.001f)
+        assertEquals(80f, last.y, 0.001f)
     }
 }

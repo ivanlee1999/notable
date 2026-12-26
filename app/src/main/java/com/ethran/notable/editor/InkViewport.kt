@@ -31,6 +31,9 @@ data class InkViewport(val scroll: Offset, val zoom: Float) {
 
     fun pageY(y: Float): Float = y / zoom + scroll.y
 
+    fun screenX(pageX: Float): Float = (pageX - scroll.x) * zoom
+    fun screenY(pageY: Float): Float = (pageY - scroll.y) * zoom
+
     companion object {
         /** Page units and screen pixels one to one, page origin at the top left of the screen. */
         val Identity = InkViewport(Offset.Zero, 1f)

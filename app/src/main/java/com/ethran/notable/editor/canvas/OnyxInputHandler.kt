@@ -56,7 +56,6 @@ class OnyxInputHandler(
     private val viewModel: EditorViewModel,
     private val history: History,
     private val coroutineScope: CoroutineScope,
-    private val strokeHistoryBatch: MutableList<String>,
 ) {
     var isErasing: Boolean = false
 
@@ -92,11 +91,9 @@ class OnyxInputHandler(
                 null
             }
         } else null
-        diagnosticSession = PenInputDiagnostics.beginSession(when {
-            helper != null -> "BOOX native (check raw callbacks)"
-            DeviceCompat.isOnyxDevice || drawCanvas.compatibilityInput -> "Android compatibility"
-            else -> "Android front buffer"
-        })
+        diagnosticSession = PenInputDiagnostics.beginSession(
+            if (helper != null) "BOOX native (check raw callbacks)" else "Android compatibility"
+        )
         helper
     }
 
@@ -419,14 +416,10 @@ class OnyxInputHandler(
                         viewModel = viewModel,
                         points = points
                     )
-                    val boundingBox = calculateBoundingBox(points) { Pair(it.x, it.y) }.toRect()
-                    val padding = 10
-                    val dirtyRect = Rect(
-                        boundingBox.left - padding,
-                        boundingBox.top - padding,
-                        boundingBox.right + padding,
-                        boundingBox.bottom + padding
-                    )
+                    // The lasso is the raw screen track. Only selection hit testing uses page units.
+                    val dirtyRect = Rect()
+                    calculateBoundingBox(plist.points) { Pair(it.x, it.y) }.roundOut(dirtyRect)
+                    dirtyRect.inset(-10, -10)
                     drawCanvas.refreshManager.refreshUi(dirtyRect)
                 }
             }
@@ -448,26 +441,27 @@ class OnyxInputHandler(
 
                         handleDraw(
                             drawCanvas.page,
-                            strokeHistoryBatch,
+                            history,
                             toolbarState.activePenSetting.strokeSize,
                             toolbarState.activePenSetting.color,
                             toolbarState.pen,
                             linePoints
                         )
 
+                        // Include the original track and any geometry outside it
+                        // (arrow heads, rectangle corners) in surface pixels.
+                        val dirtyRect = Rect()
+                        val rendered = Rect()
+                        calculateBoundingBox(plist.points) { Pair(it.x, it.y) }.roundOut(dirtyRect)
+                        calculateBoundingBox(linePoints) {
+                            viewport.screenX(it.x) to viewport.screenY(it.y)
+                        }.roundOut(rendered)
+                        val padding = (toolbarState.activePenSetting.strokeSize * viewport.zoom).toInt() + 10
+                        dirtyRect.inset(-padding, -padding)
+                        rendered.inset(-padding, -padding)
+                        dirtyRect.union(rendered)
+                        drawCanvas.refreshManager.refreshUi(dirtyRect)
                         coroutineScope.launch(Dispatchers.Default) {
-                            // Measured from the drawn points, not from the two endpoints: an
-                            // arrow's barbs and an ellipse's waist reach outside the drag's
-                            // rectangle, and refreshing only that rectangle would leave parts of
-                            // the shape unpainted until something else redrew them.
-                            val padding = 10
-                            val dirtyRect = Rect(
-                                linePoints.minOf { it.x }.toInt() - padding,
-                                linePoints.minOf { it.y }.toInt() - padding,
-                                linePoints.maxOf { it.x }.toInt() + padding,
-                                linePoints.maxOf { it.y }.toInt() + padding
-                            )
-                            drawCanvas.refreshManager.refreshUi(dirtyRect)
                             CanvasEventBus.commitHistorySignal.emit(Unit)
                         }
                     }
@@ -500,7 +494,7 @@ class OnyxInputHandler(
                             // draw the stroke
                             handleDraw(
                                 drawCanvas.page,
-                                strokeHistoryBatch,
+                                history,
                                 toolbarState.activePenSetting.strokeSize,
                                 toolbarState.activePenSetting.color,
                                 toolbarState.pen,

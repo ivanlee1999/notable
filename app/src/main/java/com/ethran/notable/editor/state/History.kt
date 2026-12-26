@@ -17,7 +17,6 @@ import com.ethran.notable.utils.logCallStack
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.CompletableDeferred
 
 private const val MAX_UNDO_STEPS: Int = 20 // Maximum number of operations stored in the undo/redo history.
 
@@ -76,13 +75,10 @@ class History @AssistedInject constructor(
     suspend fun handleHistoryBusActions(actions: HistoryBusActions) {
         when (actions) {
             is HistoryBusActions.MoveHistory -> {
-                // Wait for commit to history to complete
-                if (actions.type == UndoRedoType.Undo) {
-                    CanvasEventBus.commitCompletion = CompletableDeferred()
-                    CanvasEventBus.commitHistorySignalImmediately.emit(Unit)
-                    CanvasEventBus.commitCompletion.await()
+                val zoneAffected = synchronized(this) {
+                    flushInk()
+                    undoRedo(type = actions.type)
                 }
-                val zoneAffected = undoRedo(type = actions.type)
                 if (zoneAffected != null) {
                     pageModel.drawAreaPageCoordinates(zoneAffected)
                     //moved to refresh after drawing
@@ -112,13 +108,42 @@ class History @AssistedInject constructor(
     }
 
 
+    // A PageView can outlive many sheets. Keep ink, undo and redo in the same
+    // scope, including the interval between requesting and completing a turn.
+    private var owner = pageView.currentPageId
+    private var generation = pageView.historyGeneration
+    private val pendingInk = mutableListOf<String>()
+
+    private fun checkOwner() {
+        if (owner != pageView.currentPageId || generation != pageView.historyGeneration) cleanHistory()
+    }
+
+    @Synchronized
+    fun recordInk(stroke: Stroke) {
+        checkOwner()
+        if (stroke.pageId == owner) pendingInk.add(stroke.id)
+    }
+
+    @Synchronized
+    fun flushInk(): Boolean {
+        checkOwner()
+        if (pendingInk.isEmpty()) return false
+        push(listOf(Operation.DeleteStroke(pendingInk.toList())))
+        pendingInk.clear()
+        return true
+    }
+
+    @Synchronized
     fun cleanHistory() {
+        owner = pageView.currentPageId
+        generation = pageView.historyGeneration
+        pendingInk.clear()
         undoList.clear()
         redoList.clear()
         undoBytes = 0
     }
 
-    private fun treatOperation(operation: Operation): Pair<Operation, Rect> {
+    private fun treatOperation(operation: Operation): Pair<Operation, Rect>? {
         when (operation) {
             is Operation.AddStroke -> {
                 pageModel.addStrokes(operation.strokes)
@@ -129,7 +154,8 @@ class History @AssistedInject constructor(
 
             is Operation.DeleteStroke -> {
                 val strokes = pageModel.getStrokes(operation.strokeIds).filterNotNull()
-                pageModel.removeStrokes(operation.strokeIds)
+                if (strokes.isEmpty()) return null
+                pageModel.removeStrokes(strokes.map { it.id })
                 return Operation.AddStroke(strokes = strokes) to strokeBounds(strokes)
             }
 
@@ -142,7 +168,8 @@ class History @AssistedInject constructor(
 
             is Operation.DeleteImage -> {
                 val images = pageModel.getImages(operation.imageIds).filterNotNull()
-                pageModel.removeImages(operation.imageIds)
+                if (images.isEmpty()) return null
+                pageModel.removeImages(images.map { it.id })
                 return Operation.AddImage(images = images) to imageBoundsInt(images)
             }
 
@@ -169,7 +196,8 @@ class History @AssistedInject constructor(
 
             is Operation.DeleteBlock -> {
                 val blocks = pageModel.blocks.filter { it.id in operation.blockIds }
-                pageModel.removeBlocks(operation.blockIds)
+                if (blocks.isEmpty()) return null
+                pageModel.removeBlocks(blocks.map { it.id })
                 return Operation.AddBlock(blocks = blocks) to blockBounds(blocks)
             }
 
@@ -203,10 +231,11 @@ class History @AssistedInject constructor(
         val revertOperations = mutableListOf<Operation>()
         val zoneAffected = Rect()
         for (operation in operationBlock) {
-            val (cancelOperation, thisZoneAffected) = treatOperation(operation = operation)
+            val (cancelOperation, thisZoneAffected) = treatOperation(operation = operation) ?: continue
             revertOperations.add(cancelOperation)
             zoneAffected.union(thisZoneAffected)
         }
+        if (revertOperations.isEmpty()) return null
         val reverted = revertOperations.reversed()
         targetList.add(reverted)
         // A redo puts a block back on the undo stack, so it is charged again — and it is a
@@ -220,7 +249,15 @@ class History @AssistedInject constructor(
         return zoneAffected
     }
 
+    @Synchronized
     fun addOperationsToHistory(operations: OperationBlock) {
+        // An erase, lasso or text edit must follow the ink it acted on even
+        // when the writer did not pause long enough for the debounce.
+        flushInk()
+        push(operations)
+    }
+
+    private fun push(operations: OperationBlock) {
         if (operations.isEmpty()) {
             logCallStack("History: No operations to add to history")
             return

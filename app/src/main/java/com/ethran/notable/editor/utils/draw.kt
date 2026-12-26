@@ -5,6 +5,8 @@ import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.ui.SnackConf
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +20,7 @@ private val log = ShipBook.getLogger("draw")
 // touchpoints are in page coordinates
 fun handleDraw(
     page: PageView,
-    historyBucket: MutableList<String>,
+    history: History,
     strokeSize: Float,
     color: Int,
     pen: Pen,
@@ -46,14 +48,18 @@ fun handleDraw(
             // writing is the next page — so it is created here, exactly the way turning past
             // the end creates it, and the ink files onto it. Asynchronous because the creation
             // is a database transaction; the stroke appears with the redraw that follows.
+            val origin = page.currentPageId
+            val pageHeight = page.height
             page.coroutineScope.launch(Dispatchers.IO) {
                 try {
-                    val created = page.pageDataManager.ensureNextPage(page.currentPageId)
+                    val created = page.pageDataManager.ensureNextPage(origin)
                     withContext(Dispatchers.Main.immediate) {
                         if (created != null) {
                             handleDrawOntoNextPage(
-                                page, created, strokeSize, color, pen, touchPoints
+                                page, created, strokeSize, color, pen, touchPoints, origin, pageHeight
                             )
+                            // The debounce for pen-up may already have finished.
+                            if (page.currentPageId == origin) CanvasEventBus.refreshUi.emit(Unit)
                         } else {
                             // The open page moved on under us, so there is nothing to extend.
                             page.snackManager.showOrUpdateSnack(
@@ -96,9 +102,8 @@ fun handleDraw(
             page.currentPageId, strokeSize, color, pen, touchPoints
         )
         page.addStrokes(listOf(stroke))
-        // this is causing lagging and crushing, neo pens are not good
+        history.recordInk(stroke)
         page.drawAreaPageCoordinates(strokeBounds(stroke).toRect())
-        historyBucket.add(stroke.id)
         onRendered()
     } catch (e: Exception) {
         log.e("Handle Draw: An error occurred while handling the drawing: ${e.message}")
@@ -120,11 +125,14 @@ private fun handleDrawOntoNextPage(
     color: Int,
     pen: Pen,
     touchPoints: List<StrokePoint>,
+    origin: String = page.currentPageId,
+    originHeight: Int = page.height,
 ) {
-    val pageEnd = page.height.toFloat()
+    val pageEnd = originHeight.toFloat()
     val shifted = touchPoints.map { it.copy(y = it.y - pageEnd) }
     val stroke = strokeFromPoints(nextPageId, strokeSize, color, pen, shifted)
     page.pageDataManager.addStrokesToPage(nextPageId, listOf(stroke))
+    if (page.currentPageId != origin) return
     // Redraw where the stroke sits *on this screen*: its own bounds, shifted back below the seam.
     page.drawAreaPageCoordinates(
         strokeBounds(stroke).toRect().apply { offset(0, pageEnd.toInt()) }

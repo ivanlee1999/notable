@@ -96,6 +96,8 @@ data class CachedBackground(val path: String, val pageNumber: Int, val scale: Fl
  */
 internal class PageCacheEntry(val pageId: String) {
     var strokes: MutableList<Stroke>? = null
+    // Erased while a neighbor load was reading an older Room snapshot. Guarded by lock.
+    val erasedDuringLoad = mutableSetOf<String>()
     var images: MutableList<Image>? = null
 
     /**
@@ -865,7 +867,10 @@ class PageDataManager @Inject constructor(
                     return
                 }
                 // Join with any strokes/images drawn during loading (append, don't replace).
-                appendStrokesLocked(entry, pageWithData.strokes)
+                val incoming = if (entry.erasedDuringLoad.isEmpty()) pageWithData.strokes
+                    else pageWithData.strokes.filterNot { it.id in entry.erasedDuringLoad }
+                appendStrokesLocked(entry, incoming)
+                entry.erasedDuringLoad.clear()
                 appendImagesLocked(entry, pageWithData.images)
                 appendBlocksLocked(entry, pageWithData.blocks)
                 recomputeEntrySizeLocked(entry)
@@ -1304,35 +1309,23 @@ class PageDataManager @Inject constructor(
      * Files strokes onto a page that is *not* the current one — the cross-page half of continuous
      * scrolling, for ink that starts below the seam while the next page is visible under it.
      *
-     * The cache is only appended to when that page's strokes are already resident (the neighbor
-     * prefetch makes that the ordinary case); a page whose load has not run yet will pick the
-     * rows up from the database like any of its other strokes. The write path is the same one
-     * every stroke takes — [saveStrokesToDb] reads each stroke's own pageId.
+     * An in-flight prefetch may already have read Room before the insert runs.
+     * Keep new ink in the cache immediately. The loader merges by id, so either
+     * ordering of the query and the write produces one copy of every stroke.
      */
     fun addStrokesToPage(pageId: String, strokes: List<Stroke>) {
         if (strokes.isEmpty()) return
-        synchronized(lock) {
-            val entry = entries[pageId]
-            // Copy-on-write like appendStrokesLocked: a lock-free reader on the drawing thread
-            // iterates the snapshot it took, never a list being mutated under it. Only appended
-            // when the strokes are resident — seeding a half-loaded page here would make its
-            // later load "join" these rows in twice.
-            val existing = entry?.strokes
-            if (entry != null && existing != null) {
-                entry.strokes = ArrayList<Stroke>(existing.size + strokes.size).apply {
-                    addAll(existing); addAll(strokes)
-                }
-                recomputeEntrySizeLocked(entry)
-                saveStrokesToDb(strokes)
-                return
-            }
+        val needsLoad = synchronized(lock) {
+            val entry = getOrCreateEntryLocked(pageId)
+            val cold = !entry.loaded
+            if (entry.erasedDuringLoad.isNotEmpty()) strokes.forEach { entry.erasedDuringLoad.remove(it.id) }
+            appendStrokesLocked(entry, strokes)
+            recomputeEntrySizeLocked(entry)
+            touchLocked(entry)
+            saveStrokesToDb(strokes)
+            cold
         }
-        // Not resident: the row reaches the database either way, but nothing would *draw* it
-        // under the seam until something loads the page — which from the writer's side looks
-        // like ink that vanished. Ask for the load after the write is queued; the redraw that
-        // follows it picks the stroke up from the cache.
-        saveStrokesToDb(strokes)
-        requestPageLoad(pageId)
+        if (needsLoad) requestPageLoad(pageId)
     }
 
     /**
@@ -1353,6 +1346,7 @@ class PageDataManager @Inject constructor(
             val existing = entry?.strokes
             if (entry != null && existing != null) {
                 val erased = strokeIds.toHashSet()
+                if (!entry.loaded) entry.erasedDuringLoad.addAll(erased)
                 entry.strokes = existing.filterTo(ArrayList(existing.size)) { it.id !in erased }
                 recomputeEntrySizeLocked(entry)
             }

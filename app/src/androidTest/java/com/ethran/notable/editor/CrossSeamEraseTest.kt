@@ -309,4 +309,63 @@ class CrossSeamEraseTest {
             repository.deletedStrokeRepository.getByPage(seam.pageB).map { it.strokeId },
         )
     }
+
+    @Test
+    fun a_cold_neighbor_keeps_new_ink_once_and_does_not_resurrect_an_immediate_erase() = runBlocking {
+        val seam = openSeam()
+        val pageC = repository.newPageInBook(
+            repository.pageRepository.getById(seam.pageA)!!.notebookId!!, index = 2
+        )!!
+        val keep = strokeAt(pageC, 120f, 40f)
+        val erase = strokeAt(pageC, 60f, 40f)
+        manager.addStrokesToPage(pageC, listOf(keep, erase))
+        assertEquals(setOf(keep.id, erase.id), manager.getStrokes(pageC).map { it.id }.toSet())
+        manager.removeStrokesFromPage(pageC, listOf(erase.id))
+        withTimeout(5_000) {
+            manager.awaitContentWrites(pageC)
+            manager.requestPageLoadJoin(pageC)
+        }
+        assertEquals(listOf(keep.id), manager.getStrokes(pageC).map { it.id })
+        assertEquals(listOf(keep.id), repository.strokeRepository.getByPage(pageC).map { it.id })
+    }
+
+    @Test
+    fun turning_before_the_ink_batch_closes_then_undoing_preserves_the_previous_sheet() = runBlocking {
+        val seam = openSeam()
+        val page = seam.page
+        val history = History(page, DefaultAppEventBus())
+        val ink = strokeAt(seam.pageA, 60f, 40f)
+        page.addStrokes(listOf(ink))
+        history.recordInk(ink)
+        page.changePage(seam.pageB)
+        assertTrue(waitFor(5_000) { page.currentPageId == seam.pageB })
+        withTimeout(5_000) { history.undo() }
+        assertTrue(!history.flushInk())
+        withTimeout(5_000) {
+            manager.awaitContentWrites(seam.pageA)
+            manager.awaitContentWrites(seam.pageB)
+        }
+        assertTrue(repository.strokeRepository.getByPage(seam.pageA).any { it.id == ink.id })
+        assertTrue(repository.deletedStrokeRepository.getByPage(seam.pageB).isEmpty())
+        assertTrue(repository.strokeRepository.getByPage(seam.pageB).isEmpty())
+        assertTrue(repository.deletedStrokeRepository.getByPage(seam.pageA).isEmpty())
+    }
+
+    @Test
+    fun erasing_without_a_pause_undoes_the_erase_before_the_stroke() = runBlocking {
+        val seam = openSeam()
+        val page = seam.page
+        val history = History(page, DefaultAppEventBus())
+        val ink = strokeAt(seam.pageA, 60f, 40f)
+        page.addStrokes(listOf(ink))
+        history.recordInk(ink)
+        handleErase(page = page, history = history, points = swathThrough(60f, 40f), eraser = Eraser.PEN)
+        assertTrue(page.strokes.isEmpty())
+        history.undo()
+        assertEquals(listOf(ink.id), page.strokes.map { it.id })
+        history.undo()
+        assertTrue(page.strokes.isEmpty())
+        history.redo()
+        assertEquals(listOf(ink.id), page.strokes.map { it.id })
+    }
 }

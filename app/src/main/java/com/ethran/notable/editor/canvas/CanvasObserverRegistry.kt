@@ -1,7 +1,10 @@
 package com.ethran.notable.editor.canvas
 
 import android.graphics.Rect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
+import com.ethran.notable.data.datastore.GlobalAppSettings
+import kotlinx.coroutines.flow.combine
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
@@ -240,10 +243,10 @@ class CanvasObserverRegistry(
                 }
         }
         observerScope.launch {
-            viewModel.toolbarState
-                .map { it.eraser }
-                .distinctUntilChanged()
-                .drop(1)
+            combine(
+                viewModel.toolbarState.map { it.eraser }.distinctUntilChanged(),
+                snapshotFlow { GlobalAppSettings.current.eraserWidth },
+            ) { type, width -> type to width }.drop(1)
                 .collect { eraser ->
                     log.v("eraser change: $eraser")
                     inputHandler.updateEraserTrack()
@@ -304,16 +307,9 @@ class CanvasObserverRegistry(
     @OptIn(FlowPreview::class)
     private fun observeHistory() {
         observerScope.launch {
-            // After 500ms add to history strokes
             CanvasEventBus.commitHistorySignal.debounce(COMMIT_HISTORY_DEBOUNCE_TIME).collect {
-                log.v("Commiting to history")
+                log.v("Committing to history")
                 drawCanvas.commitToHistory()
-            }
-        }
-        observerScope.launch {
-            CanvasEventBus.commitHistorySignalImmediately.collect {
-                drawCanvas.commitToHistory()
-                CanvasEventBus.commitCompletion.complete(Unit)
             }
         }
     }
